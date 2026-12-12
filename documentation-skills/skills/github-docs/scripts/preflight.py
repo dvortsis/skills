@@ -7,7 +7,7 @@ SKILL = "github-docs"
 VERSION = "1.0.0"
 FILES = {
 "CHECKS.md": (4765, "5ffd65436699"),
-"SKILL.md": (8275, "303fd80ceda6"),
+"SKILL.md": (8237, "5dd1920d263f"),
 "assets/example/project/LICENSE": (176, "170abc5e21a3"),
 "assets/example/project/README.md": (162, "6dffa46928a8"),
 "assets/example/project/docker-compose.yml": (314, "17995fa3053f"),

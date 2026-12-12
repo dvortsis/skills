@@ -1,0 +1,447 @@
+#!/usr/bin/env python3
+"""Headless dispatcher for Codex, Claude Code, and Antigravity CLIs."""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+from typing import Any
+
+SUPPORTED_AGENTS = ("codex", "claude", "agy")
+SUPPORTED_MODES = ("readonly", "write", "auto")
+SUPPORTED_EFFORTS = ("low", "medium", "high", "xhigh", "max")
+
+
+def resolve_executable(agent: str) -> str:
+    """Resolve the CLI executable path for the given agent."""
+    found = shutil.which(agent)
+    return found if found else agent
+
+
+def build_command(
+    agent: str,
+    *,
+    mode: str = "readonly",
+    model: str = "",
+    effort: str = "",
+    cwd: str = "",
+    resume: str = "",
+    out_file: str = "",
+    allow_dangerous: bool = False,
+    executable: str = "",
+) -> list[str]:
+    """Build the headless CLI argv list for codex, claude, or agy."""
+    if agent not in SUPPORTED_AGENTS:
+        raise ValueError(f"Unsupported agent: {agent}")
+    if mode not in SUPPORTED_MODES:
+        raise ValueError(f"Unsupported mode: {mode}")
+    if effort and effort not in SUPPORTED_EFFORTS:
+        raise ValueError(f"Unsupported effort: {effort}")
+
+    cmd_exe = executable or agent
+    work_dir = cwd or os.getcwd()
+
+    if agent == "codex":
+        if resume:
+            cmd = [cmd_exe, "exec", "resume", resume]
+        else:
+            sandbox = "read-only" if mode == "readonly" else "workspace-write"
+            cmd = [cmd_exe, "exec", "-s", sandbox, "-C", work_dir]
+        if model:
+            cmd.extend(["-m", model])
+        if effort:
+            cmd.extend(["-c", f"model_reasoning_effort={effort}"])
+        if allow_dangerous:
+            cmd.append("--dangerously-bypass-approvals-and-sandbox")
+        cmd.append("--json")
+        if out_file:
+            cmd.extend(["-o", out_file])
+        cmd.append("-")
+        return cmd
+
+    if agent == "claude":
+        perm_map = {"readonly": "plan", "write": "acceptEdits", "auto": "auto"}
+        cmd = [
+            cmd_exe,
+            "-p",
+            "--output-format",
+            "json",
+            "--permission-mode",
+            perm_map[mode],
+        ]
+        if resume:
+            cmd.extend(["--resume", resume])
+        if model:
+            cmd.extend(["--model", model])
+        if effort:
+            cmd.extend(["--effort", effort])
+        if allow_dangerous:
+            cmd.append("--dangerously-skip-permissions")
+        return cmd
+
+    # agy
+    mode_map = {"readonly": "plan", "write": "accept-edits", "auto": "auto"}
+    cmd = [
+        cmd_exe,
+        "-p",
+        "--output-format",
+        "json",
+        "--mode",
+        mode_map[mode],
+    ]
+    if mode == "readonly":
+        cmd.append("--sandbox")
+    if resume:
+        cmd.extend(["--conversation", resume])
+    if model:
+        cmd.extend(["--model", model])
+    if effort:
+        cmd.extend(["--effort", effort])
+    if allow_dangerous:
+        cmd.append("--dangerously-skip-permissions")
+    return cmd
+
+
+def _extract_codex_message(obj: dict[str, Any]) -> str:
+    if obj.get("type") == "item.completed":
+        item = obj.get("item")
+        if isinstance(item, dict) and item.get("type") == "agent_message":
+            text = item.get("text")
+            if isinstance(text, str):
+                return text
+    for key in ("last_message", "result", "response", "text", "message"):
+        val = obj.get(key)
+        if isinstance(val, str) and val.strip():
+            return val
+    return ""
+
+
+def _parse_json_objects(text: str) -> list[dict[str, Any]]:
+    stripped = text.strip()
+    if not stripped:
+        return []
+    try:
+        loaded = json.loads(stripped)
+        if isinstance(loaded, dict):
+            return [loaded]
+        if isinstance(loaded, list):
+            return [x for x in loaded if isinstance(x, dict)]
+    except json.JSONDecodeError:
+        pass
+
+    objs: list[dict[str, Any]] = []
+    for line in stripped.splitlines():
+        candidate = line.strip()
+        if not candidate or not candidate.startswith("{"):
+            continue
+        try:
+            loaded = json.loads(candidate)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(loaded, dict):
+            objs.append(loaded)
+    return objs
+
+
+def parse_output(agent: str, stdout_text: str, out_file_path: str = "") -> tuple[str, str]:
+    """Extract (session_id, reply_text) from headless CLI output."""
+    session_id = ""
+    reply_text = ""
+
+    if agent == "codex":
+        last_msg = ""
+        for obj in _parse_json_objects(stdout_text):
+            if not session_id and isinstance(obj.get("thread_id"), str):
+                session_id = obj["thread_id"]
+            msg = _extract_codex_message(obj)
+            if msg:
+                last_msg = msg
+        if out_file_path:
+            p = Path(out_file_path)
+            if p.is_file():
+                file_text = p.read_text(encoding="utf-8", errors="replace").strip()
+                if file_text:
+                    reply_text = file_text
+        if not reply_text:
+            reply_text = last_msg.strip()
+        return session_id, reply_text
+
+    objs = _parse_json_objects(stdout_text)
+    if agent == "claude":
+        for obj in reversed(objs):
+            if not session_id and isinstance(obj.get("session_id"), str):
+                session_id = obj["session_id"]
+            if not reply_text:
+                for key in ("result", "response", "text", "message"):
+                    val = obj.get(key)
+                    if isinstance(val, str) and val:
+                        reply_text = val
+                        break
+        if not reply_text:
+            reply_text = stdout_text.strip()
+        return session_id, reply_text
+
+    # agy
+    chunks: list[str] = []
+    for obj in objs:
+        if not session_id:
+            for sid_key in ("conversation_id", "session_id", "thread_id", "id"):
+                val = obj.get(sid_key)
+                if isinstance(val, str) and val:
+                    session_id = val
+                    break
+        for key in ("result", "response", "text", "content", "message"):
+            val = obj.get(key)
+            if isinstance(val, str) and val:
+                chunks.append(val)
+                break
+    if chunks:
+        # Prefer explicit final result if present in last object; otherwise join stream text.
+        last_obj = objs[-1] if objs else {}
+        if isinstance(last_obj.get("result"), str) and last_obj["result"]:
+            reply_text = last_obj["result"]
+        else:
+            reply_text = "\n".join(chunks)
+    else:
+        reply_text = stdout_text.strip()
+    return session_id, reply_text
+
+
+def check_clis() -> dict[str, Any]:
+    """Probe installed Codex, Claude Code, and Antigravity CLIs."""
+    results: dict[str, Any] = {}
+    for agent in SUPPORTED_AGENTS:
+        exe = shutil.which(agent)
+        entry: dict[str, Any] = {"installed": bool(exe), "path": exe or "", "version": ""}
+        if exe:
+            try:
+                proc = subprocess.run(
+                    [exe, "--version"],
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8",
+                    errors="replace",
+                    timeout=10,
+                )
+                entry["version"] = (proc.stdout or proc.stderr or "").strip().splitlines()[0] if (proc.stdout or proc.stderr) else ""
+            except Exception as exc:
+                entry["error"] = str(exc)
+        results[agent] = entry
+    return {"ok": True, "agents": results}
+
+
+def list_models(agent: str) -> dict[str, Any]:
+    """List available models when supported by the target CLI."""
+    if agent not in SUPPORTED_AGENTS:
+        return {"ok": False, "agent": agent, "error": f"Unsupported agent: {agent}"}
+    exe = shutil.which(agent)
+    if not exe:
+        return {"ok": False, "agent": agent, "error": f"{agent} executable not found on PATH"}
+    if agent == "agy":
+        proc = subprocess.run(
+            [exe, "models"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=20,
+        )
+        models: list[dict[str, str]] = []
+        for line in (proc.stdout or "").splitlines():
+            trimmed = line.strip()
+            if not trimmed or trimmed.lower().startswith("fetching "):
+                continue
+            parts = trimmed.split("\t", 1)
+            models.append({"id": parts[0].strip(), "label": parts[1].strip() if len(parts) > 1 else parts[0].strip()})
+        return {"ok": proc.returncode == 0, "agent": agent, "models": models, "stderr": (proc.stderr or "").strip()}
+    return {
+        "ok": True,
+        "agent": agent,
+        "models": [],
+        "note": f"{agent} accepts model IDs/aliases directly via --model without a static list subcommand.",
+    }
+
+
+def dispatch_turn(
+    *,
+    agent: str,
+    prompt_text: str,
+    mode: str = "readonly",
+    model: str = "",
+    effort: str = "",
+    cwd: str = "",
+    resume: str = "",
+    out_file: str = "",
+    timeout: int = 300,
+    allow_dangerous: bool = False,
+    runner=subprocess.run,
+    executable: str = "",
+) -> dict[str, Any]:
+    """Execute one headless turn for the selected agent and return structured metadata."""
+    exe = executable or resolve_executable(agent)
+    work_dir = cwd or os.getcwd()
+    temp_out_path = ""
+    codex_out_path = out_file
+
+    if agent == "codex" and not codex_out_path:
+        fd, temp_out_path = tempfile.mkstemp(prefix="orchestrator-codex-", suffix=".md")
+        os.close(fd)
+        codex_out_path = temp_out_path
+
+    started = time.monotonic()
+    try:
+        cmd = build_command(
+            agent,
+            mode=mode,
+            model=model,
+            effort=effort,
+            cwd=work_dir,
+            resume=resume,
+            out_file=codex_out_path if agent == "codex" else "",
+            allow_dangerous=allow_dangerous,
+            executable=exe,
+        )
+        proc = runner(
+            cmd,
+            input=prompt_text,
+            cwd=work_dir,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=max(1, int(timeout)),
+        )
+        elapsed = round(time.monotonic() - started, 3)
+        session_id, reply_text = parse_output(agent, proc.stdout or "", codex_out_path if agent == "codex" else "")
+        if out_file and agent != "codex":
+            out_p = Path(out_file)
+            out_p.parent.mkdir(parents=True, exist_ok=True)
+            out_p.write_text(reply_text, encoding="utf-8")
+        elif out_file and agent == "codex" and not Path(out_file).is_file() and reply_text:
+            out_p = Path(out_file)
+            out_p.parent.mkdir(parents=True, exist_ok=True)
+            out_p.write_text(reply_text, encoding="utf-8")
+
+        stderr_lines = [ln for ln in (proc.stderr or "").strip().splitlines() if ln.strip()]
+        stderr_tail = "\n".join(stderr_lines[-20:])
+        ok = proc.returncode == 0
+        payload: dict[str, Any] = {
+            "ok": ok,
+            "agent": agent,
+            "session_id": session_id,
+            "model": model,
+            "effort": effort,
+            "mode": mode,
+            "exit_code": proc.returncode,
+            "duration_sec": elapsed,
+            "output_file": out_file,
+            "reply": reply_text,
+            "stderr_tail": stderr_tail,
+        }
+        if not ok and not reply_text:
+            payload["error"] = stderr_tail or f"{agent} exited with code {proc.returncode}"
+        return payload
+    except subprocess.TimeoutExpired:
+        return {
+            "ok": False,
+            "agent": agent,
+            "session_id": resume,
+            "model": model,
+            "effort": effort,
+            "mode": mode,
+            "exit_code": -1,
+            "duration_sec": round(time.monotonic() - started, 3),
+            "output_file": out_file,
+            "reply": "",
+            "stderr_tail": f"Timed out after {timeout}s",
+            "error": f"Timed out after {timeout}s",
+        }
+    except FileNotFoundError as exc:
+        return {
+            "ok": False,
+            "agent": agent,
+            "session_id": resume,
+            "model": model,
+            "effort": effort,
+            "mode": mode,
+            "exit_code": -1,
+            "duration_sec": round(time.monotonic() - started, 3),
+            "output_file": out_file,
+            "reply": "",
+            "stderr_tail": str(exc),
+            "error": f"Executable not found for {agent}: {exc}",
+        }
+    finally:
+        if temp_out_path:
+            try:
+                os.unlink(temp_out_path)
+            except OSError:
+                pass
+
+
+def _read_prompt(args: argparse.Namespace) -> str:
+    if args.prompt_file:
+        return Path(args.prompt_file).read_text(encoding="utf-8")
+    if args.prompt is not None:
+        return args.prompt
+    if not sys.stdin.isatty():
+        return sys.stdin.read()
+    raise ValueError("Provide --prompt, --prompt-file, or stdin input.")
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Headless cross-agent orchestrator dispatcher")
+    parser.add_argument("--check", action="store_true", help="Probe codex, claude, and agy CLIs")
+    parser.add_argument("--list-models", choices=SUPPORTED_AGENTS, help="List models for an agent")
+    parser.add_argument("--agent", choices=SUPPORTED_AGENTS, help="Target agent CLI")
+    parser.add_argument("--mode", choices=SUPPORTED_MODES, default="readonly", help="Execution permissions mode")
+    parser.add_argument("--model", default="", help="Optional model ID/alias")
+    parser.add_argument("--effort", choices=SUPPORTED_EFFORTS, default="", help="Optional reasoning effort")
+    parser.add_argument("--cwd", default="", help="Working directory for the worker")
+    parser.add_argument("--resume", default="", help="Previous session/conversation ID to resume")
+    parser.add_argument("--prompt", default=None, help="Prompt text")
+    parser.add_argument("--prompt-file", default="", help="Path to UTF-8 prompt file")
+    parser.add_argument("--out", default="", help="Path to write full reply text")
+    parser.add_argument("--timeout", type=int, default=300, help="Subprocess timeout in seconds")
+    parser.add_argument("--allow-dangerous", action="store_true", help="Allow permission bypass flags")
+    args = parser.parse_args(argv)
+
+    if args.check:
+        print(json.dumps(check_clis(), indent=2))
+        return 0
+    if args.list_models:
+        res = list_models(args.list_models)
+        print(json.dumps(res, indent=2))
+        return 0 if res.get("ok") else 1
+    if not args.agent:
+        parser.error("--agent is required unless --check or --list-models is used")
+
+    prompt_text = _read_prompt(args)
+    if not prompt_text.strip():
+        print(json.dumps({"ok": False, "error": "Prompt text is empty"}))
+        return 2
+
+    result = dispatch_turn(
+        agent=args.agent,
+        prompt_text=prompt_text,
+        mode=args.mode,
+        model=args.model,
+        effort=args.effort,
+        cwd=args.cwd,
+        resume=args.resume,
+        out_file=args.out,
+        timeout=args.timeout,
+        allow_dangerous=args.allow_dangerous,
+    )
+    print(json.dumps(result, indent=2, ensure_ascii=False))
+    return 0 if result.get("ok") else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
