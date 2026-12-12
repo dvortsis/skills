@@ -2,6 +2,8 @@
 
 A collection of Agent Skills for AI coding assistants and agents.
 
+- [Comprehensive Application Audit](./skills/comprehensive-application-audit/SKILL.md) reviews an application across 58 areas and produces an evidence-backed report and remediation roadmap.
+
 ## Skill Collections
 
 - [**UI Design Skills**](./ui-design-skills/README.md): 15 subject-specific Agent Skills for building, polishing, and reviewing modern application interfaces and data visualizations.
