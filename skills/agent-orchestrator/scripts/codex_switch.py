@@ -378,6 +378,7 @@ class CodexSwitch:
         self.home = home or Path.home()
         self.clock = clock
         self.settle_seconds = 1.5  # let the extension's auth.json watcher reconcile
+        self.capture_wait_seconds = 6.0  # max wait for the extension to save refreshed live tokens
         self.codex_exe = codex_exe or shutil.which("codex") or "codex"
         self.prober = prober or probe_live_usage
         self.extension = find_extension(self.home)
@@ -472,6 +473,23 @@ class CodexSwitch:
             return {"tokens": tokens}
         return None
 
+    def _live_tokens_saved(self, active: dict[str, Any]) -> bool:
+        """True once the extension has captured the live auth.json tokens into the active profile.
+
+        Overwriting auth.json before that would drop a freshly rotated refresh token.
+        """
+        def token_tuple(auth: Any) -> tuple[Any, ...]:
+            tokens = auth.get("tokens") if isinstance(auth, dict) and isinstance(auth.get("tokens"), dict) else {}
+            return tuple(tokens.get(k) for k in ("id_token", "access_token", "refresh_token"))
+
+        deadline = time.monotonic() + self.capture_wait_seconds
+        while True:
+            if token_tuple(read_json(self.auth_path)) == token_tuple(self._profile_auth(active)):
+                return True
+            if time.monotonic() >= deadline:
+                return False
+            time.sleep(0.5)
+
     def choose_target(self, target: str, exclude_active: bool = True) -> dict[str, Any] | None:
         """Resolve 'next', 'best', or a profile name to a saved profile."""
         active = self.active_profile()
@@ -538,6 +556,9 @@ class CodexSwitch:
         auth = self._profile_auth(profile)
         if auth is None:
             return {"ok": False, "error": f"Stored auth for profile '{profile.get('name')}' is missing; recover it in Codex Switch."}
+        if active and not self._live_tokens_saved(active):
+            return {"ok": False, "error": "Codex Switch has not saved the current account's latest tokens yet "
+                                          "(auth.json was refreshed); retry in a few seconds."}
         write_auth_atomic(self.auth_path, auth)
         time.sleep(self.settle_seconds)
         now_active = self.active_profile()
@@ -559,6 +580,11 @@ class CodexSwitch:
             active_row = next((r for r in st["profiles"] if r["active"]), None)
             if active_row and active_row["usage_known"] and not active_row["exhausted"]:
                 return {"ok": True, "waited_sec": round(self.clock() - started), "active_profile": st["active_profile"]}
+            if st["switch_blocker"]:
+                ready = [r for r in st["profiles"] if not r["active"] and r["usage_known"] and not r["exhausted"]]
+                if ready:  # another account has usage, but only the user can switch to it
+                    return {"ok": False, "error_kind": "usage_limit_manual_switch", "profile_with_usage": ready[0]["name"],
+                            "switch_blocker": st["switch_blocker"], "waited_sec": round(self.clock() - started)}
             if not st["switch_blocker"] and any(not r["exhausted"] for r in st["profiles"] if not r["active"]):
                 res = self.rotate()
                 if res.get("ok"):

@@ -368,6 +368,32 @@ class TestCodexSwitch(unittest.TestCase):
             self.assertEqual(slept, [360.0])  # earliest reset (300s) + 60s buffer
             self.assertEqual(res["active_profile"], "one")
 
+    def test_wait_reports_manual_switch_when_other_profile_resets_first(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fake = FakeCodexSwitchHome(Path(tmp), storage_mode="secretStorage")
+            # Inactive profile's cached 5h window already reset; active one is still exhausted.
+            fake.cache_usage("p-two", 100, 999_000, last_success=998_000)
+            cs = fake.switcher({"one": _live(100, resets_at=1_005_000), "two": _live(0)})
+            slept = []
+            res = cs.wait_for_usage(max_wait=3600, sleeper=slept.append)
+            self.assertFalse(res["ok"])
+            self.assertEqual(res["error_kind"], "usage_limit_manual_switch")
+            self.assertEqual(res["profile_with_usage"], "two")
+            self.assertEqual(slept, [])
+
+    def test_switch_refuses_until_refreshed_tokens_are_saved(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fake = FakeCodexSwitchHome(Path(tmp))
+            refreshed = _auth_for("one")
+            refreshed["tokens"]["refresh_token"] = "rotated"
+            (fake.codex_home / "auth.json").write_text(json.dumps(refreshed), encoding="utf-8")
+            cs = fake.switcher({"one": _live(100), "two": _live(20)})
+            cs.capture_wait_seconds = 0
+            res = cs.switch("two")
+            self.assertFalse(res["ok"])
+            self.assertIn("latest tokens", res["error"])
+            self.assertEqual(json.loads((fake.codex_home / "auth.json").read_text())["tokens"]["refresh_token"], "rotated")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -464,8 +464,10 @@ def dispatch_with_auto_switch(
             waited = switcher.wait_for_usage(max_wait=max_wait)
             log.append({"event": "wait_done", **{k: v for k, v in waited.items() if k != "ok"}})
             if not waited.get("ok"):
-                result["error_kind"] = "usage_limit_all_profiles"
-                result["next_available_at"] = waited.get("next_available_at")
+                result["error_kind"] = waited.get("error_kind", "usage_limit_all_profiles")
+                for key in ("next_available_at", "profile_with_usage", "switch_blocker"):
+                    if waited.get(key):
+                        result[key] = waited[key]
                 break
         after_switch = True
         session = result.get("session_id") or session

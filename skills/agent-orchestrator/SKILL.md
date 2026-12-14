@@ -78,8 +78,9 @@ Goal: keep Codex workers building until **every** saved profile is out of usage,
    - `--codex-wait` blocks until a profile has usage, switching to it when possible.
 4. **Terminal switching needs `codexSwitch.storageMode = remoteFiles`.**
    - With the default (`auto`/`secretStorage` locally), tokens live in VS Code SecretStorage. The dispatcher can read usage and wait, but it cannot switch accounts.
-   - In that case auto-switch returns `error_kind: "usage_limit_manual_switch"` when another profile has usage. Ask the user to click the Codex Switch status-bar item, then re-run the turn with `--resume <session_id>`.
-   - To enable terminal switching, the user does this once: *Codex Switch: Export Settings* → set `codexSwitch.storageMode` to `remoteFiles` → *Codex Switch: Import Settings*. Never change that setting or move tokens on the user's behalf.
+   - In that case, auto-switch and `--codex-wait` return `error_kind: "usage_limit_manual_switch"` (with `profile_with_usage`) as soon as another profile has usage. Ask the user to click the Codex Switch status-bar item, then re-run the turn with `--resume <session_id>`.
+   - Before asking for that click, write the orchestration state to a file in the workspace: task, round, worker session IDs, and files touched. If `codexSwitch.reloadWindowAfterProfileSwitch` is on, a status-bar switch restarts the VS Code extension host, which can end an extension-hosted agent session, so the next session must be able to pick up from that file. Switching from the terminal (in remoteFiles mode) does not trigger that restart.
+   - To enable terminal switching, the user does this once: *Codex Switch: Export Settings* → set `codexSwitch.storageMode` to `remoteFiles` (this restarts the extension host) → *Codex Switch: Import Settings*. Tokens are then stored as plaintext files under `~/.codex-switch/`. Never change that setting or move tokens on the user's behalf.
 
 Rules:
 - Switch only between turns, and only from the orchestrator. Parallel Codex workers share one account, so one switch moves all of them. Concurrent `--auto-switch` dispatches serialize through a lock and do not flip-flop.
