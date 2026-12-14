@@ -52,7 +52,29 @@ Verified against installed versions: `codex-cli 0.171.0`, `claude 2.1.311`, `agy
   ```
 - **Dangerous bypass (only when explicitly requested):** `--dangerously-skip-permissions`.
 
-## 4. Windows PowerShell Notes
+## 4. Codex Switch (VS Code extension) Internals
+
+Verified against `woozy-masta.codex-switch 1.4.4`. `scripts/codex_switch.py` relies on these:
+
+- **Detection:** the extension folder `~/.vscode*/extensions/woozy-masta.codex-switch-*`, plus a VS Code session (`TERM_PROGRAM=vscode` or `VSCODE_PID`/`VSCODE_IPC_HOOK*`).
+- **Auth file:** `$CODEX_HOME/auth.json` (falls back to `~/.codex/auth.json`). If `chatgpt.runCodexInWindowsSubsystemForLinux` is on, the auth file is on the WSL side, so terminal switching is disabled.
+- **Profile metadata (`profiles.json`):**
+  - `remoteFiles` mode: `~/.codex-switch/profiles.json`
+  - `secretStorage` mode: `<VS Code user dir>/globalStorage/woozy-masta.codex-switch/profiles.json`
+- **Profile tokens:**
+  - `remoteFiles` mode: `~/.codex-switch/profiles/<profile-id>.json`, with the `auth.json` payload under `authJson`. The extension writes rotated tokens back here, so it is always current.
+  - `secretStorage` mode: VS Code SecretStorage, which a terminal cannot read.
+- **Cached usage:** `~/.codex-switch/maintenance/v1/<scope>/profiles/<sha256(profile-id)>.json`, with `rateLimits.primary/secondary.usedPercent` and `resetsAt` (epoch seconds). The background refresh runs every `codexSwitch.rateLimitAutoRefreshIntervalSeconds` (default 900).
+- **Live usage:** start `codex app-server` (stdio JSON-RPC, one message per line) with `CODEX_HOME` set, then send:
+  1. `{"id":1,"method":"initialize","params":{"clientInfo":{...},"capabilities":{...}}}`
+  2. `{"id":2,"method":"account/rateLimits/read"}`
+
+  The result has `rateLimits.{primary,secondary,rateLimitReachedType}`, `ordinaryUsageAllowed` and `rateLimitResetCredits`.
+- **Switching:** write the target profile's `authJson` atomically to `auth.json` (temp file in the same folder, then replace). The extension's `auth.json` watcher matches it to the saved profile and marks that profile active. Don't write the active-profile marker yourself.
+- **Usage-limit failure markers:** in `codex exec --json`, an `error` or `turn.failed` event (or stderr) that contains `usage_limit_exceeded` or "You've hit your usage limit".
+- **Known gap:** VS Code's own Codex chat panel may still be holding the old account. `--codex-switch` re-reads `auth.json` after the write and reports `ok: false` if the file was overwritten.
+
+## 5. Windows PowerShell Notes
 
 - Always prefer `scripts/dispatch.py --prompt-file <path>` over inline shell strings to avoid PowerShell backtick/quote/newline mangling and command-line length limits.
 - If invoking raw CLIs directly in PowerShell, pipe UTF-8 prompt files cleanly and avoid putting secrets in CLI arguments.

@@ -13,6 +13,9 @@ import time
 from pathlib import Path
 from typing import Any
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import codex_switch  # noqa: E402
+
 SUPPORTED_AGENTS = ("codex", "claude", "agy")
 SUPPORTED_MODES = ("readonly", "write", "auto")
 SUPPORTED_EFFORTS = ("low", "medium", "high", "xhigh", "max")
@@ -330,7 +333,8 @@ def dispatch_turn(
 
         stderr_lines = [ln for ln in (proc.stderr or "").strip().splitlines() if ln.strip()]
         stderr_tail = "\n".join(stderr_lines[-20:])
-        ok = proc.returncode == 0
+        usage_limited = agent == "codex" and codex_switch.is_usage_limit_text(proc.stdout or "", proc.stderr or "")
+        ok = proc.returncode == 0 and not usage_limited
         payload: dict[str, Any] = {
             "ok": ok,
             "agent": agent,
@@ -344,7 +348,10 @@ def dispatch_turn(
             "reply": reply_text,
             "stderr_tail": stderr_tail,
         }
-        if not ok and not reply_text:
+        if usage_limited:
+            payload["error_kind"] = "usage_limit"
+            payload["error"] = "Codex account hit its usage limit."
+        elif not ok and not reply_text:
             payload["error"] = stderr_tail or f"{agent} exited with code {proc.returncode}"
         return payload
     except subprocess.TimeoutExpired:
@@ -385,6 +392,88 @@ def dispatch_turn(
                 pass
 
 
+CONTINUE_PROMPT = (
+    "Your previous turn stopped because the Codex account hit its usage limit; the orchestrator switched "
+    "accounts (or waited for the limit to reset). Check `git status` and the work already done, then continue "
+    "the same task from where it stopped. Do not redo finished steps."
+)
+
+
+def _fresh_start_prompt(original: str) -> str:
+    return (
+        "A previous Codex session working on this task stopped at a usage limit and could not be resumed. "
+        "Check `git status` and the files already changed before you start, keep finished work, and complete "
+        "the remaining steps.\n\nOriginal task:\n\n" + original
+    )
+
+
+def dispatch_with_auto_switch(
+    *,
+    switcher: "codex_switch.CodexSwitch",
+    prompt_text: str,
+    resume: str = "",
+    max_wait: float = 6 * 3600,
+    max_rotations: int = 8,
+    turn=dispatch_turn,
+    **turn_kwargs: Any,
+) -> dict[str, Any]:
+    """Run a Codex turn; on a usage limit switch Codex Switch profiles (or wait for a reset) and continue.
+
+    The same thread is resumed under the new account; if that resume fails for another reason, a fresh
+    session starts with a handoff prompt. Returns the last turn's payload plus a `codex_switch` log.
+    """
+    log: list[dict[str, Any]] = []
+    if not switcher.switch_blocker():
+        pre = switcher.rotate()  # no-op unless the live account is already exhausted
+        if pre.get("switched"):
+            log.append({"event": "switched_before_turn", "to": pre.get("to")})
+    prompt, session = prompt_text, resume
+    result: dict[str, Any] = {}
+    after_switch = fresh_started = False
+    for _ in range(max_rotations + 1):
+        result = turn(agent="codex", prompt_text=prompt, resume=session, **turn_kwargs)
+        limited = result.get("error_kind") == "usage_limit"
+        if not result.get("ok") and not limited and after_switch and session and not fresh_started:
+            # Resuming under a different account failed for a non-quota reason: start fresh once.
+            log.append({"event": "resume_failed_fresh_start", "error": str(result.get("error", ""))[:300]})
+            prompt, session, fresh_started = _fresh_start_prompt(prompt_text), "", True
+            continue
+        if not result.get("ok") and not limited:
+            try:
+                limited = codex_switch.is_exhausted(switcher.live_usage(), time.time())
+            except Exception:  # noqa: BLE001
+                limited = False
+            if limited:
+                result["error_kind"] = "usage_limit"
+        if not limited:
+            break
+        log.append({"event": "usage_limit", "session_id": result.get("session_id", "")})
+        blocker = switcher.switch_blocker()
+        if blocker:
+            st = switcher.status(live=False)
+            if any(not r["exhausted"] for r in st["profiles"] if not r["active"] and r["usage_known"]):
+                # Another profile has usage but this terminal cannot switch to it: hand back to the orchestrator.
+                result["error_kind"] = "usage_limit_manual_switch"
+                result["switch_blocker"] = blocker
+                break
+        rot = switcher.rotate()
+        if rot.get("ok") and (rot.get("switched") or rot.get("note")):
+            log.append({"event": "switched", "to": rot.get("to")})
+        else:
+            log.append({"event": "waiting", "reason": rot.get("error", "no other profile has usage")})
+            waited = switcher.wait_for_usage(max_wait=max_wait)
+            log.append({"event": "wait_done", **{k: v for k, v in waited.items() if k != "ok"}})
+            if not waited.get("ok"):
+                result["error_kind"] = "usage_limit_all_profiles"
+                result["next_available_at"] = waited.get("next_available_at")
+                break
+        after_switch = True
+        session = result.get("session_id") or session
+        prompt = CONTINUE_PROMPT if session else (_fresh_start_prompt(prompt_text) if fresh_started else prompt_text)
+    result["codex_switch"] = log
+    return result
+
+
 def _read_prompt(args: argparse.Namespace) -> str:
     if args.prompt_file:
         return Path(args.prompt_file).read_text(encoding="utf-8")
@@ -410,11 +499,28 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--out", default="", help="Path to write full reply text")
     parser.add_argument("--timeout", type=int, default=300, help="Subprocess timeout in seconds")
     parser.add_argument("--allow-dangerous", action="store_true", help="Allow permission bypass flags")
+    cs = parser.add_argument_group("Codex Switch (VS Code extension) profile rotation")
+    cs.add_argument("--codex-status", action="store_true", help="Report Codex Switch profiles and usage (live for the active one)")
+    cs.add_argument("--codex-switch", metavar="TARGET", default="", help="Switch profile: best | next | <profile name>")
+    cs.add_argument("--codex-wait", action="store_true", help="Block until a profile has usage, switching to it when possible")
+    cs.add_argument("--auto-switch", action="store_true", help="With --agent codex: rotate profiles / wait on usage limits and continue")
+    cs.add_argument("--max-wait", type=int, default=6 * 3600, help="Max seconds to wait for a usage reset (default 21600)")
+    cs.add_argument("--force-switch", action="store_true", help="Switch even if the live account is not a saved profile")
     args = parser.parse_args(argv)
 
     if args.check:
         print(json.dumps(check_clis(), indent=2))
         return 0
+    if args.codex_status or args.codex_switch or args.codex_wait:
+        switcher = codex_switch.CodexSwitch()
+        if args.codex_switch:
+            res = switcher.switch(args.codex_switch, force=args.force_switch)
+        elif args.codex_wait:
+            res = switcher.wait_for_usage(max_wait=args.max_wait)
+        else:
+            res = switcher.status()
+        print(json.dumps(res, indent=2, ensure_ascii=False))
+        return 0 if res.get("ok") else 1
     if args.list_models:
         res = list_models(args.list_models)
         print(json.dumps(res, indent=2))
@@ -427,18 +533,26 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps({"ok": False, "error": "Prompt text is empty"}))
         return 2
 
-    result = dispatch_turn(
-        agent=args.agent,
-        prompt_text=prompt_text,
+    turn_kwargs: dict[str, Any] = dict(
         mode=args.mode,
         model=args.model,
         effort=args.effort,
         cwd=args.cwd,
-        resume=args.resume,
         out_file=args.out,
         timeout=args.timeout,
         allow_dangerous=args.allow_dangerous,
     )
+    if args.auto_switch and args.agent == "codex":
+        switcher = codex_switch.CodexSwitch()
+        if switcher.available:
+            result = dispatch_with_auto_switch(
+                switcher=switcher, prompt_text=prompt_text, resume=args.resume, max_wait=args.max_wait, **turn_kwargs
+            )
+            print(json.dumps(result, indent=2, ensure_ascii=False))
+            return 0 if result.get("ok") else 1
+    result = dispatch_turn(agent=args.agent, prompt_text=prompt_text, resume=args.resume, **turn_kwargs)
+    if args.auto_switch and args.agent == "codex":
+        result["codex_switch"] = [{"event": "unavailable", "reason": "Codex Switch not detected (needs VS Code + extension)."}]
     print(json.dumps(result, indent=2, ensure_ascii=False))
     return 0 if result.get("ok") else 1
 

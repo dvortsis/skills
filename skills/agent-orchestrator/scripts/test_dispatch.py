@@ -10,6 +10,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import codex_switch  # noqa: E402
 import dispatch  # noqa: E402
 
 
@@ -196,6 +197,176 @@ class TestDispatchEndToEnd(unittest.TestCase):
             self.assertEqual(res["session_id"], "cl-777")
             self.assertEqual(res["reply"], "Mock review complete")
             self.assertEqual(out_file.read_text(encoding="utf-8"), "Mock review complete")
+
+
+def _fake_jwt(claims: dict) -> str:
+    import base64
+
+    def enc(obj: dict) -> str:
+        return base64.urlsafe_b64encode(json.dumps(obj).encode()).decode().rstrip("=")
+
+    return f"{enc({'alg': 'none'})}.{enc(claims)}.sig"
+
+
+def _auth_for(user: str) -> dict:
+    claims = {"sub": f"sub-{user}", "https://api.openai.com/auth": {"chatgpt_user_id": f"user-{user}"}}
+    return {"tokens": {"id_token": _fake_jwt(claims), "access_token": "a", "refresh_token": "r", "account_id": f"acct-{user}"}}
+
+
+class FakeCodexSwitchHome:
+    """Temporary HOME with a Codex Switch install, two profiles, and a separate CODEX_HOME."""
+
+    def __init__(self, tmp: Path, storage_mode: str = "remoteFiles") -> None:
+        self.tmp = tmp
+        (tmp / ".vscode" / "extensions" / "woozy-masta.codex-switch-1.4.4").mkdir(parents=True)
+        user_dir = codex_switch.vscode_user_dir(tmp, {"APPDATA": str(tmp / "AppData")})
+        user_dir.mkdir(parents=True)
+        (user_dir / "settings.json").write_text(
+            '{\n  // comment\n  "codexSwitch.storageMode": "%s",\n}\n' % storage_mode, encoding="utf-8"
+        )
+        self.profiles = [
+            {"id": "p-one", "name": "one", "chatgptUserId": "user-one"},
+            {"id": "p-two", "name": "two", "chatgptUserId": "user-two"},
+        ]
+        index = codex_switch.profiles_index_path(storage_mode, tmp, user_dir)
+        index.parent.mkdir(parents=True, exist_ok=True)
+        index.write_text(json.dumps({"version": 1, "profiles": self.profiles}), encoding="utf-8")
+        store = tmp / ".codex-switch" / "profiles"
+        store.mkdir(parents=True, exist_ok=True)
+        for p in self.profiles:
+            user = p["name"]
+            (store / f"{p['id']}.json").write_text(json.dumps({"authJson": _auth_for(user)}), encoding="utf-8")
+        self.codex_home = tmp / "codex-home"
+        self.codex_home.mkdir()
+        (self.codex_home / "auth.json").write_text(json.dumps(_auth_for("one")), encoding="utf-8")
+        self.env = {"VSCODE_PID": "1", "APPDATA": str(tmp / "AppData"), "CODEX_HOME": str(self.codex_home)}
+
+    def cache_usage(self, profile_id: str, used_primary: float, resets_at: int, last_success: float) -> None:
+        import hashlib
+
+        d = self.tmp / ".codex-switch" / "maintenance" / "v1" / "scope" / "profiles"
+        d.mkdir(parents=True, exist_ok=True)
+        state = {
+            "status": "success",
+            "lastSuccessAt": int(last_success * 1000),
+            "rateLimits": {
+                "primary": {"usedPercent": used_primary, "resetsAt": resets_at, "windowDurationMins": 300},
+                "secondary": {"usedPercent": 10, "resetsAt": resets_at + 86400, "windowDurationMins": 10080},
+            },
+        }
+        (d / (hashlib.sha256(profile_id.encode()).hexdigest() + ".json")).write_text(json.dumps(state), encoding="utf-8")
+
+    def switcher(self, live: dict, now: float = 1_000_000.0) -> "codex_switch.CodexSwitch":
+        cs = codex_switch.CodexSwitch(
+            home=self.tmp, env=self.env, codex_exe="codex",
+            prober=lambda exe, home: live[codex_switch.match_profile(
+                codex_switch.auth_identity(json.loads((home / "auth.json").read_text())), self.profiles)["name"]],
+            clock=lambda: now,
+        )
+        cs.settle_seconds = 0
+        return cs
+
+
+def _live(used_primary: float, resets_at: int = 1_000_500) -> dict:
+    return codex_switch.normalize_live({
+        "ordinaryUsageAllowed": used_primary < 100,
+        "rateLimits": {
+            "primary": {"usedPercent": used_primary, "resetsAt": resets_at, "windowDurationMins": 300},
+            "secondary": {"usedPercent": 10, "resetsAt": resets_at + 86400, "windowDurationMins": 10080},
+            "rateLimitReachedType": "primary" if used_primary >= 100 else None,
+        },
+    })
+
+
+class TestCodexSwitch(unittest.TestCase):
+    def test_usage_limit_detection_ignores_agent_text(self) -> None:
+        failed = json.dumps({"type": "error", "message": "You’ve hit your usage limit. Try again at 3:46 PM."})
+        self.assertTrue(codex_switch.is_usage_limit_text(failed))
+        info = json.dumps({"type": "turn.failed", "error": {"codex_error_info": "usage_limit_exceeded"}})
+        self.assertTrue(codex_switch.is_usage_limit_text(info))
+        chatter = json.dumps({"type": "item.completed", "item": {"type": "agent_message", "text": "usage_limit_exceeded handling"}})
+        self.assertFalse(codex_switch.is_usage_limit_text(chatter))
+        self.assertTrue(codex_switch.is_usage_limit_text("", "ERROR: You've hit your usage limit."))
+
+    def test_jsonc_and_exhaustion(self) -> None:
+        self.assertEqual(codex_switch.load_jsonc('{"a": "x//y", /* c */ "b": [1,],}'), {"a": "x//y", "b": [1]})
+        usage = _live(100, resets_at=1_000_500)
+        self.assertTrue(codex_switch.is_exhausted(usage, 1_000_000))
+        self.assertEqual(codex_switch.available_at(usage, 1_000_000), 1_000_500)
+        self.assertFalse(codex_switch.is_exhausted(_live(40), 1_000_000))
+
+    def test_status_and_switch_in_remote_files_mode(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fake = FakeCodexSwitchHome(Path(tmp))
+            fake.cache_usage("p-two", 20, 1_000_900, last_success=999_000)
+            cs = fake.switcher({"one": _live(100), "two": _live(20)})
+            st = cs.status()
+            self.assertTrue(st["can_switch_from_terminal"], st["switch_blocker"])
+            self.assertEqual(st["active_profile"], "one")
+            rows = {r["name"]: r for r in st["profiles"]}
+            self.assertTrue(rows["one"]["exhausted"])
+            self.assertEqual(rows["one"]["source"], "live")
+            self.assertFalse(rows["two"]["exhausted"])
+            self.assertEqual(rows["two"]["age_sec"], 1000)
+            self.assertNotIn("user-one", json.dumps(st))  # identities never reported
+
+            res = cs.rotate()
+            self.assertTrue(res["ok"] and res["switched"], res)
+            self.assertEqual(cs.active_profile()["name"], "two")
+            self.assertEqual(cs.rotate().get("switched"), False)  # live account has usage: no flip-back
+            self.assertFalse((fake.codex_home / ".orchestrator-switch.lock").exists())
+
+    def test_secret_storage_blocks_terminal_switch(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fake = FakeCodexSwitchHome(Path(tmp), storage_mode="secretStorage")
+            cs = fake.switcher({"one": _live(100), "two": _live(20)})
+            self.assertTrue(cs.available)
+            res = cs.switch("best")
+            self.assertFalse(res["ok"])
+            self.assertIn("SecretStorage", res["error"])
+            self.assertEqual(cs.active_profile()["name"], "one")
+
+    def test_auto_switch_resumes_thread_after_rotation(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fake = FakeCodexSwitchHome(Path(tmp))
+            fake.cache_usage("p-two", 20, 1_000_900, last_success=999_000)
+            live = {"one": _live(40), "two": _live(20)}
+            cs = fake.switcher(live)
+            calls = []
+
+            def fake_turn(**kw):
+                calls.append(kw)
+                if len(calls) == 1:
+                    live["one"] = _live(100)
+                    return {"ok": False, "session_id": "thread-1", "error_kind": "usage_limit"}
+                return {"ok": True, "session_id": kw["resume"], "reply": "done"}
+
+            res = dispatch.dispatch_with_auto_switch(switcher=cs, prompt_text="Build it", turn=fake_turn, mode="write")
+            self.assertTrue(res["ok"])
+            self.assertEqual(calls[1]["resume"], "thread-1")
+            self.assertEqual(calls[1]["prompt_text"], dispatch.CONTINUE_PROMPT)
+            self.assertEqual(cs.active_profile()["name"], "two")
+            self.assertIn("switched", [e["event"] for e in res["codex_switch"]])
+
+    def test_wait_when_all_profiles_exhausted(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fake = FakeCodexSwitchHome(Path(tmp))
+            now = [1_000_000.0]
+            fake.cache_usage("p-two", 100, 1_000_900, last_success=999_900)
+            live = {"one": _live(100, resets_at=1_000_300), "two": _live(100, resets_at=1_000_900)}
+            cs = fake.switcher(live)
+            cs.clock = lambda: now[0]
+            slept = []
+
+            def sleeper(sec: float) -> None:
+                slept.append(sec)
+                now[0] += sec
+                live["one"] = _live(0, resets_at=now[0] + 18000)
+
+            res = cs.wait_for_usage(max_wait=3600, sleeper=sleeper)
+            self.assertTrue(res["ok"], res)
+            self.assertEqual(slept, [360.0])  # earliest reset (300s) + 60s buffer
+            self.assertEqual(res["active_profile"], "one")
 
 
 if __name__ == "__main__":

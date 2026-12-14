@@ -1,6 +1,6 @@
 ---
 name: agent-orchestrator
-description: Orchestrate Codex, Claude Code, and Antigravity (including self-orchestration) via headless terminal sessions with user-specified orchestration behavior and model selection. Use when asked to run a task, plan, code review, parallel council, or multi-round consensus debate across Codex, Claude Code, or Antigravity, or when delegating work to headless instances of those CLIs.
+description: Orchestrate Codex, Claude Code, and Antigravity (including self-orchestration) via headless terminal sessions with user-specified orchestration behavior and model selection. Use when asked to run a task, plan, code review, parallel council, or multi-round consensus debate across Codex, Claude Code, or Antigravity, or when delegating work to headless instances of those CLIs. Also rotates Codex Switch (VS Code) profiles and waits for resets when Codex usage runs out.
 ---
 
 # Cross-Agent Orchestrator
@@ -27,6 +27,7 @@ Always invoke headless agents through `scripts/dispatch.py` located alongside th
 ```powershell
 python ~/.agents/skills/agent-orchestrator/scripts/dispatch.py --check
 python ~/.agents/skills/agent-orchestrator/scripts/dispatch.py --list-models agy
+python ~/.agents/skills/agent-orchestrator/scripts/dispatch.py --codex-status   # Codex Switch profiles + usage
 ```
 
 ### Start a Headless Worker Turn
@@ -59,6 +60,32 @@ python ~/.agents/skills/agent-orchestrator/scripts/dispatch.py `
 
 ### Parallel Fan-Out
 Launch multiple `dispatch.py` commands concurrently (background shell commands or parallel tool calls) with separate `--prompt-file` and `--out` paths. If two workers use `--mode write`, assign strictly disjoint files or separate git worktrees (`--cwd <worktree>`).
+
+### Codex Usage Limits: Rotate Codex Switch Profiles (VS Code only)
+
+Applies only when the session runs inside VS Code **and** the Codex Switch extension (`woozy-masta.codex-switch`) is installed. Run `dispatch.py --codex-status` once at the start: if `codex_switch_available` is `false`, skip this section.
+
+Goal: keep Codex workers building until **every** saved profile is out of usage, then wait for the earliest reset and keep going.
+
+1. **Check usage** with `--codex-status`. The active profile is read live; the others come from the extension's cache (see `age_sec`). A profile is `exhausted` when its 5-hour or weekly window is at 100%.
+2. **Run Codex turns with `--auto-switch`.** On a usage-limit failure, the dispatcher:
+   - switches to the saved profile with the most usage left,
+   - resumes the same thread with a "check `git status`, then continue" prompt (if the resume fails, it starts a fresh session with a handoff prompt), and
+   - when no profile has usage, waits until the earliest reset plus 60 s (capped by `--max-wait`, default 6 h), then continues.
+   The JSON result has a `codex_switch` event log. Long waits block, so run auto-switch dispatches as background commands.
+3. **Manual steps when needed:**
+   - `--codex-switch best|next|<profile name>` switches profiles.
+   - `--codex-wait` blocks until a profile has usage, switching to it when possible.
+4. **Terminal switching needs `codexSwitch.storageMode = remoteFiles`.**
+   - With the default (`auto`/`secretStorage` locally), tokens live in VS Code SecretStorage. The dispatcher can read usage and wait, but it cannot switch accounts.
+   - In that case auto-switch returns `error_kind: "usage_limit_manual_switch"` when another profile has usage. Ask the user to click the Codex Switch status-bar item, then re-run the turn with `--resume <session_id>`.
+   - To enable terminal switching, the user does this once: *Codex Switch: Export Settings* → set `codexSwitch.storageMode` to `remoteFiles` → *Codex Switch: Import Settings*. Never change that setting or move tokens on the user's behalf.
+
+Rules:
+- Switch only between turns, and only from the orchestrator. Parallel Codex workers share one account, so one switch moves all of them. Concurrent `--auto-switch` dispatches serialize through a lock and do not flip-flop.
+- Never run `codex logout` or `codex login` to change accounts. Never redeem `reset_credits_available` (free limit resets) unless the user asks.
+- Never print or copy `auth.json` or the profile token files. Report profiles by display name only.
+- This rotation applies to Codex **workers**. A Codex orchestrator session that is itself out of usage cannot rotate itself mid-turn.
 
 ## Step 3: Orchestration Patterns & Convergence
 
