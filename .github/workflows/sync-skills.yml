@@ -1,0 +1,57 @@
+name: Validate and distribute skills
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: skills-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python scripts/verify-skills.py
+      - run: python scripts/test-sync.py
+  distribute:
+    needs: validate
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.SKILL_TARGETS != ''
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        target: ${{ fromJSON(vars.SKILL_TARGETS) }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Propose a project update
+        env:
+          GH_TOKEN: ${{ secrets.SKILL_SYNC_TOKEN }}
+          TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          [[ "$TARGET" =~ ^[a-zA-Z0-9][a-zA-Z0-9-]*/[a-zA-Z0-9_.-]+$ ]]
+          project="$RUNNER_TEMP/project"
+          gh auth setup-git
+          gh repo clone "$TARGET" "$project" -- --depth=1
+          bash scripts/sync-skills.sh "$project" --offline
+          cd "$project"
+          git add -- .agents/skills .claude/skills
+          git diff --cached --quiet && exit 0
+          branch="skills-sync/$GITHUB_SHA"
+          git switch -c "$branch"
+          git -c user.name=skills-sync -c user.email=skills-sync@users.noreply.github.com commit -m "Sync skills from $GITHUB_SHA"
+          git push origin "$branch"
+          gh pr create --repo "$TARGET" --head "$branch" --title "Update shared skills" --body "Source: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/commit/$GITHUB_SHA"
