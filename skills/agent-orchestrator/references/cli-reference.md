@@ -1,6 +1,6 @@
 # Headless CLI Reference
 
-Verified against installed versions: `codex-cli 0.171.0`, `claude 2.1.311`, `agy 1.5.3`.
+Verified against installed versions: `codex-cli 0.171.0`, `claude 2.1.311`, `agy 1.6.0`.
 
 ## 1. Codex (`codex`)
 
@@ -11,11 +11,12 @@ Verified against installed versions: `codex-cli 0.171.0`, `claude 2.1.311`, `agy
   - Read prompt from stdin (`-`).
   - `--json` emits JSONL events; extract `thread_id` from `{"type":"thread.started","thread_id":"..."}`.
   - `-o <reply.md>` writes the final assistant message cleanly to disk.
+  - Outside a Git repo, Codex refuses to start without `--skip-git-repo-check`. `dispatch.py` adds that flag for `readonly` turns only (start and resume).
 - **Resume:**
   ```text
-  codex exec resume <thread_id> [-m <model>] [-c model_reasoning_effort=<level>] --json -o <reply.md> -
+  codex exec resume <thread_id> -c sandbox_mode="<read-only|workspace-write>" [-m <model>] [-c model_reasoning_effort=<level>] --json -o <reply.md> -
   ```
-  - `codex exec resume` inherits the existing session's sandbox/cwd and does not accept `-s` or `-C` (run subprocess with `cwd=<dir>`).
+  - `codex exec resume` does not accept `-s` or `-C` (run subprocess with `cwd=<dir>`). It also does not keep the session's sandbox: without `sandbox_mode` it uses the config default, which can write in trusted projects. `dispatch.py` sets it on every resume.
 - **Dangerous bypass (only when explicitly requested):** `--dangerously-bypass-approvals-and-sandbox`.
 
 ## 2. Claude Code (`claude`)
@@ -30,6 +31,7 @@ Verified against installed versions: `codex-cli 0.171.0`, `claude 2.1.311`, `agy
   ```text
   claude -p --resume <session_id> --output-format json --permission-mode <plan|acceptEdits|auto> [--model <model>] [--effort <level>]
   ```
+- **Haiku in plan mode:** `--permission-mode plan` with `--model haiku` was seen to run on Sonnet instead. Do not report a `readonly` Haiku turn as Haiku.
 - **Model selection:** Pass `--model <alias-or-id>` (e.g., `sonnet`, `opus`, or full model ID).
 - **Dangerous bypass (only when explicitly requested):** `--dangerously-skip-permissions`.
 
@@ -41,14 +43,15 @@ Verified against installed versions: `codex-cli 0.171.0`, `claude 2.1.311`, `agy
   ```
 - **Start:**
   ```text
-  agy -p --output-format json --mode <plan|accept-edits|auto> [--sandbox] [--model <model>] [--effort <level>]
+  agy --output-format json --mode <plan|accept-edits|auto> [--sandbox] [--model <model>] [--effort <level>]
   ```
-  - Run with `cwd=<dir>` and pass prompt via stdin.
-  - Use `--mode plan --sandbox` for `readonly`, `--mode accept-edits` for `write`, and `--mode auto` for `auto`.
+  - Run with `cwd=<dir>` and pass prompt via stdin. Leave out `-p`: it takes the prompt as its value, so a bare `-p` consumes the next flag and the run fails.
+  - `--mode plan --sandbox` alone still lets the file tools write. For `readonly`, `dispatch.py` also passes `--settings` with a `write_file(*)` deny rule merged into the user's own permission rules, and refuses the turn if those rules cannot be read.
+  - Use `--mode plan --sandbox` plus that rule for `readonly`, `--mode accept-edits` for `write`, and `--mode auto` for `auto`.
   - Extract session ID from `conversation_id` (or `session_id`/`thread_id`) and reply text from `result` / `response` / `text` / `message` (supports single JSON object or NDJSON stream).
 - **Resume:**
   ```text
-  agy -p --conversation <conversation_id> --output-format json --mode <plan|accept-edits|auto> [--sandbox] [--model <model>] [--effort <level>]
+  agy --conversation <conversation_id> --output-format json --mode <plan|accept-edits|auto> [--sandbox] [--model <model>] [--effort <level>]
   ```
 - **Dangerous bypass (only when explicitly requested):** `--dangerously-skip-permissions`.
 

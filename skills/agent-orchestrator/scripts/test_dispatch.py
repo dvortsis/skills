@@ -33,6 +33,7 @@ class TestBuildCommand(unittest.TestCase):
                 "read-only",
                 "-C",
                 "/repo",
+                "--skip-git-repo-check",
                 "-m",
                 "o3",
                 "-c",
@@ -59,6 +60,8 @@ class TestBuildCommand(unittest.TestCase):
                 "exec",
                 "resume",
                 "thread-123",
+                "-c",
+                'sandbox_mode="workspace-write"',
                 "-m",
                 "o3",
                 "--json",
@@ -67,8 +70,37 @@ class TestBuildCommand(unittest.TestCase):
                 "-",
             ],
         )
+        self.assertNotIn("--skip-git-repo-check", cmd_res)
         self.assertNotIn("-s", cmd_res)
         self.assertNotIn("-C", cmd_res)
+
+    def test_codex_readonly_resume_stays_readonly(self) -> None:
+        cmd = dispatch.build_command("codex", mode="readonly", resume="thread-123")
+        self.assertIn('sandbox_mode="read-only"', cmd)
+
+    def test_agy_readonly_settings_merge_and_refusal(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "settings.json"
+            self.assertEqual(
+                json.loads(dispatch.agy_readonly_settings(path)), {"permissions": {"deny": ["write_file(*)"]}}
+            )
+            path.write_text('{"colorScheme": "x", "permissions": {"deny": ["command(rm)"], "allow": ["a"]}}', encoding="utf-8")
+            self.assertEqual(
+                json.loads(dispatch.agy_readonly_settings(path)),
+                {"permissions": {"deny": ["command(rm)", "write_file(*)"], "allow": ["a"]}},
+            )
+            for bad in ("{broken", "[]", '{"permissions": {"deny": "x"}}'):
+                path.write_text(bad, encoding="utf-8")
+                with self.assertRaises(ValueError):
+                    dispatch.agy_readonly_settings(path)
+
+    def test_readonly_empty_reply_is_not_ok(self) -> None:
+        out = json.dumps({"conversation_id": "c1", "status": "SUCCESS", "response": "", "denied_actions": [{}]})
+        res = dispatch.dispatch_turn(
+            agent="agy", prompt_text="x", executable="agy",
+            runner=lambda cmd, **kw: subprocess.CompletedProcess(cmd, 0, out, ""),
+        )
+        self.assertEqual((res["ok"], res["error_kind"], res["session_id"]), (False, "empty_reply", "c1"))
 
     def test_claude_modes_and_dangerous_guard(self) -> None:
         cmd_ro = dispatch.build_command("claude", mode="readonly", model="sonnet", effort="medium")
@@ -106,12 +138,13 @@ class TestBuildCommand(unittest.TestCase):
             cmd_ro,
             [
                 "agy",
-                "-p",
                 "--output-format",
                 "json",
                 "--mode",
                 "plan",
                 "--sandbox",
+                "--settings",
+                dispatch.agy_readonly_settings(),
                 "--model",
                 "gemini-4-neon-high",
                 "--effort",

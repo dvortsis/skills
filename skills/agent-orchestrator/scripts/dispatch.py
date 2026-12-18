@@ -27,6 +27,26 @@ def resolve_executable(agent: str) -> str:
     return found if found else agent
 
 
+def agy_readonly_settings(path: Path | None = None) -> str:
+    """Session settings that stop agy's file tools from writing, keeping the user's own permission rules.
+
+    `--mode plan --sandbox` limits the terminal but still lets write_file/edit_file change files. The rule
+    needs the `(*)`; `--settings` replaces the saved permissions, so merge them instead of dropping them.
+    """
+    path = path or Path.home() / ".gemini" / "antigravity-cli" / "settings.json"
+    try:
+        saved = json.loads(path.read_text(encoding="utf-8-sig"))
+    except FileNotFoundError:
+        saved = {}
+    except (OSError, ValueError) as exc:
+        raise ValueError(f"Cannot read agy permission rules in {path}, so a readonly turn is not safe: {exc}") from exc
+    permissions = saved.get("permissions", {}) if isinstance(saved, dict) else None
+    deny = permissions.get("deny", []) if isinstance(permissions, dict) else None
+    if not isinstance(deny, list):
+        raise ValueError(f"Unexpected agy permission rules in {path}, so a readonly turn is not safe.")
+    return json.dumps({"permissions": {**permissions, "deny": [*deny, "write_file(*)"]}})
+
+
 def build_command(
     agent: str,
     *,
@@ -51,11 +71,16 @@ def build_command(
     work_dir = cwd or os.getcwd()
 
     if agent == "codex":
+        sandbox = "read-only" if mode == "readonly" else "workspace-write"
         if resume:
-            cmd = [cmd_exe, "exec", "resume", resume]
+            # Resume has no -s and does not keep the session's sandbox: it falls back to the config default,
+            # which is writable in trusted projects. Set it on every turn.
+            cmd = [cmd_exe, "exec", "resume", resume, "-c", f'sandbox_mode="{sandbox}"']
         else:
-            sandbox = "read-only" if mode == "readonly" else "workspace-write"
             cmd = [cmd_exe, "exec", "-s", sandbox, "-C", work_dir]
+        if mode == "readonly":
+            # Planning and review turns may run outside a Git repo; write turns keep Codex's check.
+            cmd.append("--skip-git-repo-check")
         if model:
             cmd.extend(["-m", model])
         if effort:
@@ -88,18 +113,17 @@ def build_command(
             cmd.append("--dangerously-skip-permissions")
         return cmd
 
-    # agy
+    # agy: no -p, because it takes the prompt as its value. Piped stdin selects print mode.
     mode_map = {"readonly": "plan", "write": "accept-edits", "auto": "auto"}
     cmd = [
         cmd_exe,
-        "-p",
         "--output-format",
         "json",
         "--mode",
         mode_map[mode],
     ]
     if mode == "readonly":
-        cmd.append("--sandbox")
+        cmd.extend(["--sandbox", "--settings", agy_readonly_settings()])
     if resume:
         cmd.extend(["--conversation", resume])
     if model:
@@ -211,6 +235,8 @@ def parse_output(agent: str, stdout_text: str, out_file_path: str = "") -> tuple
             reply_text = last_obj["result"]
         else:
             reply_text = "\n".join(chunks)
+    elif any("response" in obj or "result" in obj for obj in objs):
+        reply_text = ""  # a well-formed but empty answer, e.g. when a tool was denied
     else:
         reply_text = stdout_text.strip()
     return session_id, reply_text
@@ -334,7 +360,8 @@ def dispatch_turn(
         stderr_lines = [ln for ln in (proc.stderr or "").strip().splitlines() if ln.strip()]
         stderr_tail = "\n".join(stderr_lines[-20:])
         usage_limited = agent == "codex" and codex_switch.is_usage_limit_text(proc.stdout or "", proc.stderr or "")
-        ok = proc.returncode == 0 and not usage_limited
+        empty_reply = proc.returncode == 0 and mode == "readonly" and not reply_text.strip()
+        ok = proc.returncode == 0 and not usage_limited and not empty_reply
         payload: dict[str, Any] = {
             "ok": ok,
             "agent": agent,
@@ -351,6 +378,9 @@ def dispatch_turn(
         if usage_limited:
             payload["error_kind"] = "usage_limit"
             payload["error"] = "Codex account hit its usage limit."
+        elif empty_reply:
+            payload["error_kind"] = "empty_reply"
+            payload["error"] = f"{agent} finished without an answer (a denied tool can cause this). Resume and ask again."
         elif not ok and not reply_text:
             payload["error"] = stderr_tail or f"{agent} exited with code {proc.returncode}"
         return payload
@@ -369,6 +399,8 @@ def dispatch_turn(
             "stderr_tail": f"Timed out after {timeout}s",
             "error": f"Timed out after {timeout}s",
         }
+    except ValueError as exc:
+        return {"ok": False, "agent": agent, "session_id": resume, "mode": mode, "reply": "", "error": str(exc)}
     except FileNotFoundError as exc:
         return {
             "ok": False,

@@ -1,6 +1,6 @@
 ---
 name: agent-orchestrator
-description: Orchestrate Codex, Claude Code, and Antigravity (including self-orchestration) via headless terminal sessions with user-specified orchestration behavior and model selection. Use when asked to run a task, plan, code review, parallel council, or multi-round consensus debate across Codex, Claude Code, or Antigravity, or when delegating work to headless instances of those CLIs. Also rotates Codex Switch (VS Code) profiles and waits for resets when Codex usage runs out.
+description: Orchestrate Codex, Claude Code, and Antigravity (including self-orchestration) via headless terminal sessions with user-specified orchestration behavior and model selection. Use when asked to run a task, plan, code review, parallel council, or multi-round consensus debate across Codex, Claude Code, or Antigravity, or when delegating work to headless instances of those CLIs. Also use to brainstorm, plan, design, or pressure-test a strategy, feature, decision, or path forward with another agent over several rounds, e.g. "work with codex to devise the best plan", "go four rounds with claude", "hash this out with another agent", "don't agree for the sake of agreeing". Also rotates Codex Switch (VS Code) profiles and waits for resets when Codex usage runs out.
 ---
 
 # Cross-Agent Orchestrator
@@ -11,13 +11,13 @@ Use this skill when **Codex**, **Claude Code**, or **Antigravity** acts as an or
 
 Before launching workers, extract from the user's request:
 1. **Target worker agent(s):** `codex`, `claude`, `agy` (including the orchestrator's own CLI for self-orchestration).
-2. **Orchestration behavior:** exact workflow requested (e.g., multi-round debate until consensus, parallel independent council, builder + reviewer loop, sharded implementation, or custom rules).
+2. **Orchestration behavior:** exact workflow requested (e.g., collaborative planning over N rounds, multi-round debate until consensus, parallel independent council, builder + reviewer loop, sharded implementation, or custom rules).
 3. **Model & effort per agent:** exact `--model` (and optional `--effort`: `low`, `medium`, `high`, `xhigh`, `max`) requested for each role.
    - Omit `--model` only when the user leaves it unspecified (uses that CLI's default).
    - **Never silently substitute or downgrade a requested model.** If a CLI rejects a model ID, stop and report the exact error (run `--list-models agy` if needed for Antigravity).
 4. **Permission mode:** default to `readonly` for planning, reviews, and debates; use `write` (or `auto` if requested) only when the worker is explicitly asked to edit files or run mutating commands.
 
-If target agent(s), orchestration behavior, or a requested model is missing or ambiguous, ask the user before spawning workers.
+If target agent(s), orchestration behavior, or a requested model is missing or ambiguous, ask the user before spawning workers. Collaborative planning has its own defaults (see its guide), so ask there only when the objective is unclear.
 
 ## Step 2: Dispatch via Headless Terminal (`scripts/dispatch.py`)
 
@@ -90,7 +90,10 @@ Rules:
 
 ## Step 3: Orchestration Patterns & Convergence
 
-- **Consensus / Debate Loop:**
+- **Collaborative Planning:** for working out the best strategy, plan, feature, design, or decision with a partner.
+  - Read [references/collaborative-planning.md](references/collaborative-planning.md) first and follow it. In short: both sides draft independently, critique each other against the user's ranked criteria, stress-test the merged plan, and you deliver one complete plan.
+  - Run the number of rounds the user asked for, even if both sides agree early.
+- **Consensus / Debate Loop:** for getting sign-off on a specific artifact or settling a narrow question. It stops at agreement, so use Collaborative Planning when the goal is the best answer.
   - Instruct the worker to end each turn with `AGREEMENT: YES` or `AGREEMENT: NO` followed by numbered blocking objections.
   - Keep resuming the same `session_id` with counterproposals until all participants emit `AGREEMENT: YES`.
   - Enforce a round cap (default **6 rounds** unless the user sets another limit); if unreached, stop and present the remaining points of disagreement.

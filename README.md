@@ -2,6 +2,7 @@
 
 A collection of Agent Skills for AI coding assistants and agents.
 
+- [Cross-Agent Orchestrator](./skills/agent-orchestrator/SKILL.md) runs Codex, Claude Code and Antigravity as headless workers for tasks, reviews, debates and multi-round collaborative planning.
 - [Comprehensive Application Audit](./skills/comprehensive-application-audit/SKILL.md) reviews an application across 58 areas and produces an evidence-backed report and remediation roadmap.
 
 ## Skill Collections
