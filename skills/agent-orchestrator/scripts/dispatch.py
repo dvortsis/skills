@@ -94,6 +94,12 @@ def build_command(
         return cmd
 
     if agent == "claude":
+        if mode == "readonly" and model.strip().lower() == "haiku":
+            # Plan mode silently runs this alias on Sonnet; the full model ID is honored.
+            raise ValueError(
+                "Claude Code runs the 'haiku' alias on Sonnet in readonly (plan) mode. "
+                "Pass the full model ID instead, e.g. claude-haiku-5-5."
+            )
         perm_map = {"readonly": "plan", "write": "acceptEdits", "auto": "auto"}
         cmd = [
             cmd_exe,

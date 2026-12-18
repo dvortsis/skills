@@ -31,7 +31,7 @@ Verified against installed versions: `codex-cli 0.171.0`, `claude 2.1.311`, `agy
   ```text
   claude -p --resume <session_id> --output-format json --permission-mode <plan|acceptEdits|auto> [--model <model>] [--effort <level>]
   ```
-- **Haiku in plan mode:** `--permission-mode plan` with `--model haiku` was seen to run on Sonnet instead. Do not report a `readonly` Haiku turn as Haiku.
+- **Haiku in plan mode:** `--permission-mode plan` with the alias `--model haiku` runs on Sonnet without saying so. The full ID (`claude-haiku-5-5`) is honored, as are the `sonnet` and `opus` aliases. `dispatch.py` refuses the `haiku` alias for `readonly` turns and asks for the full ID.
 - **Model selection:** Pass `--model <alias-or-id>` (e.g., `sonnet`, `opus`, or full model ID).
 - **Dangerous bypass (only when explicitly requested):** `--dangerously-skip-permissions`.
 

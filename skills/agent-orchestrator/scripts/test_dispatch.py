@@ -102,6 +102,16 @@ class TestBuildCommand(unittest.TestCase):
         )
         self.assertEqual((res["ok"], res["error_kind"], res["session_id"]), (False, "empty_reply", "c1"))
 
+    def test_claude_readonly_refuses_haiku_alias(self) -> None:
+        res = dispatch.dispatch_turn(
+            agent="claude", prompt_text="x", model="haiku", executable="claude",
+            runner=lambda *a, **kw: self.fail("the turn must not run"),
+        )
+        self.assertFalse(res["ok"])
+        self.assertIn("full model ID", res["error"])
+        self.assertIn("claude-haiku-5-5", dispatch.build_command("claude", mode="readonly", model="claude-haiku-5-5"))
+        self.assertIn("haiku", dispatch.build_command("claude", mode="write", model="haiku"))
+
     def test_claude_modes_and_dangerous_guard(self) -> None:
         cmd_ro = dispatch.build_command("claude", mode="readonly", model="sonnet", effort="medium")
         self.assertEqual(
