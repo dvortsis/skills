@@ -16,6 +16,10 @@ needed:
 Annotate triggers never exit: they're recorded in status.json and watch-events.jsonl.
 The watcher never signals or stops any process; stopping a run is the agent's decision.
 
+The rules' state is saved in --out/state.json every interval. Started again with the same --out
+and an expectations file with the same "run", the watcher resumes: triggers that already fired
+stay fired, and the step's early reference is kept. --fresh ignores the saved state.
+
 Progress comes from exactly one source:
   --events FILE                JSON lines the test appends (see references/run-record.md)
   --log FILE --progress-regex  a regex with a named group `done` (and optionally `total`, `step`)
@@ -42,15 +46,45 @@ import _common as c  # noqa: E402
 DEFAULT_ACTIONS = {
     "deadline": "escalate", "stall": "escalate", "disk_low": "escalate", "rss_high": "escalate",
     "run_failed": "escalate", "rate_low": "annotate", "rate_high": "annotate",
-    "trend_drop": "annotate", "efficiency_drop": "annotate", "error": "annotate",
+    "trend_drop": "annotate", "efficiency_drop": "annotate", "error": "annotate", "unknown_step": "annotate",
 }
 EXIT_DONE, EXIT_TRIGGER, EXIT_HEARTBEAT, EXIT_LOST, EXIT_MAX_WAIT = 0, 10, 20, 30, 40
 
 
-class Watcher:
-    """The rules, separated from I/O so they can be driven with synthetic time in tests."""
+_IDENT = re.compile(r"^[A-Za-z][A-Za-z0-9_.:-]{0,63}$")
+PROGRESS_KEYS = ("step", "done", "total", "cpu_s", "status", "code")
+MAX_SAMPLES = 2000
+STATE_VERSION = 1
 
-    def __init__(self, expect: dict, *, start_wall: float, has_cpu: bool, linux: bool, has_pid: bool):
+
+def clean_progress(v: dict) -> dict:
+    """Keep only the progress keys, as finite numbers or identifier-shaped words, so nothing else
+    a progress source prints (paths, names, messages) reaches status.json or packet.json."""
+    out = {}
+    for k in PROGRESS_KEYS:
+        x = v.get(k)
+        if isinstance(x, bool) or x is None:
+            continue
+        if isinstance(x, (int, float)) and x == x and abs(x) != float("inf"):
+            out[k] = x
+        elif k in ("step", "status", "code") and isinstance(x, str) and _IDENT.match(x):
+            out[k] = x
+    return out
+
+
+def clean_code(x) -> str:
+    return x if isinstance(x, str) and _IDENT.match(x) else str(x) if isinstance(x, int) else "error"
+
+
+class Watcher:
+    """The rules, separated from I/O so they can be driven with synthetic time in tests.
+
+    Samples are change points: one is kept only when `done` moves, so a source that reports every
+    few minutes isn't read as a run that keeps stopping. Rates are taken between change points,
+    and the rate rules are judged only when a new one arrives. Hysteresis counts those samples.
+    """
+
+    def __init__(self, expect: dict, *, start_wall: float, linux: bool, has_pid: bool):
         self.x = expect
         self.steps = [s["name"] for s in expect.get("steps", [])]
         self.step_cfg = {s["name"]: s for s in expect.get("steps", [])}
@@ -59,38 +93,51 @@ class Watcher:
         self.trend_drop = float(expect.get("trend_drop", 0.3))
         self.eff_drop = float(expect.get("efficiency_drop", 0.3))
         self.alpha = float(expect.get("ewma_alpha", 0.3))
+        self.window_s = float(expect.get("window_s", 600))
         self.deadline = c.parse_utc(expect["deadline"]) if expect.get("deadline") else None
-        margin = float(expect.get("deadline_margin", 0.1))
-        self.margin_s = margin * (self.deadline - start_wall) if self.deadline else 0.0
+        self.margin = float(expect.get("deadline_margin", 0.1))
         self.start_wall = start_wall
         self.step = None
         self.step_t0 = None
-        self.samples: list[dict] = []  # of the current step
+        self.samples: list[dict] = []  # change points of the current step
         self.ewma = None
-        self.early = None  # {"rate": r, "eff": e} for the current step
+        self.early = None  # {"rate", "eff", "mono"} for the current step
         self.last_done = None
         self.last_move = None
         self.pending: dict[tuple, int] = {}
         self.fired: set[tuple] = set()
         self.annotations: list[dict] = []
         self.errors_seen: set[str] = set()
-        self.inactive = []
+        self.error_counts: dict[str, int] = {}
+        self.eta = None
+        self.projected_end = None
+        self.projection_partial = False
+        self.cpu_live = False
+        self.static_inactive = []
         if not self.deadline:
-            self.inactive.append("deadline")
-        if not has_cpu:
-            self.inactive.append("efficiency_drop")
+            self.static_inactive.append("deadline")
         if not linux:
-            self.inactive.append("machine")
+            self.static_inactive.append("machine")
         if not (has_pid and linux):
-            self.inactive.append("rss_high")
+            self.static_inactive.append("rss_high")
+
+    @property
+    def margin_s(self) -> float:
+        return self.margin * (self.deadline - self.start_wall) if self.deadline else 0.0
+
+    @property
+    def inactive(self) -> list[str]:
+        """Rules that can't fire right now. efficiency_drop needs CPU seconds, from the process
+        tree or the events' cpu_s; it's listed while neither has been seen in this step."""
+        return self.static_inactive + ([] if self.cpu_live else ["efficiency_drop"])
 
     def action(self, trigger: str) -> str:
         a = self.x.get("actions", {}).get(trigger, {})
         return a.get("do", DEFAULT_ACTIONS.get(trigger, "annotate")) if isinstance(a, dict) else str(a)
 
-    def _check(self, trigger: str, cond: bool, mono: float, wall: float, value, expected, out: list,
-               immediate=False) -> None:
-        key = (trigger, self.step)
+    def _check(self, trigger: str, cond: bool, wall: float, value, expected, out: list,
+               immediate=False, key=None) -> None:
+        key = key or (trigger, self.step)
         if key in self.fired:
             return
         if not cond:
@@ -100,108 +147,188 @@ class Watcher:
         self.pending[key] = n
         if n >= (1 if immediate else self.hyst):
             self.fired.add(key)
-            ev = {"trigger": trigger, "step": self.step, "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(wall)),
+            self.pending.pop(key, None)
+            ev = {"trigger": trigger, "step": self.step, "at": c.iso(wall),
                   "value": value, "expected": expected, "do": self.action(trigger)}
             out.append(ev)
             if ev["do"] == "annotate":
                 self.annotations.append(ev)
+                del self.annotations[:-200]
 
-    def _enter_step(self, step: str, mono: float) -> None:
+    def _enter_step(self, step: str, mono: float, wall: float, out: list) -> None:
         self.step, self.step_t0 = step, mono
         self.samples, self.ewma, self.early = [], None, None
         self.last_done, self.last_move = None, mono
+        self.cpu_live = False
+        if self.steps and step not in self.steps:
+            self._check("unknown_step", True, wall, step, self.steps, out, immediate=True)
+
+    def _window(self) -> tuple[dict, dict] | None:
+        """The recent window: back from the newest change point by max(window_s, 3 typical gaps)."""
+        s = self.samples
+        if len(s) < 2:
+            return None
+        gaps = sorted(b["mono"] - a["mono"] for a, b in zip(s[-51:], s[-50:]))
+        span = max(self.window_s, 3 * gaps[len(gaps) // 2])
+        end, start = s[-1], s[-2]
+        for x in reversed(s[:-1]):
+            start = x
+            if end["mono"] - x["mono"] >= span:
+                break
+        return start, end
+
+    def _later_s(self) -> float:
+        later, self.projection_partial = 0.0, False
+        if self.step in self.steps:
+            for name in self.steps[self.steps.index(self.step) + 1:]:
+                cfg = self.step_cfg[name]
+                v = cfg.get("expected_s", cfg.get("budget_s"))
+                if v is None:
+                    self.projection_partial = True
+                else:
+                    later += float(v)
+        return later
 
     def observe(self, mono: float, wall: float, p: dict | None, cpu_s: float | None = None,
                 rss: int | None = None, disk_free: int | None = None, new_input: bool = True) -> list[dict]:
         """One evaluation. `p` is the latest progress {step, done, total, cpu_s, errors, status}."""
         out: list[dict] = []
+        limits = self.x.get("limits", {})
+        if disk_free is not None and limits.get("disk_free_min_bytes"):
+            self._check("disk_low", disk_free < limits["disk_free_min_bytes"], wall, disk_free,
+                        limits["disk_free_min_bytes"], out, key=("disk_low", None))
+        if rss is not None and limits.get("rss_max_bytes"):
+            self._check("rss_high", rss > limits["rss_max_bytes"], wall, rss, limits["rss_max_bytes"], out,
+                        key=("rss_high", None))
         if p is None:
             return out
         step = p.get("step") or (self.steps[0] if self.steps else "run")
         if step != self.step:
-            self._enter_step(step, mono)
+            self._enter_step(step, mono, wall, out)
         done, total = p.get("done"), p.get("total")
         if p.get("cpu_s") is not None:
             cpu_s = p["cpu_s"]
-        for code in p.get("errors", []):
-            if code not in self.errors_seen:
-                self.errors_seen.add(code)
-                self._check("error", True, mono, wall, code, None, out, immediate=True)
-                self.fired.discard(("error", self.step))
+        if cpu_s is not None:
+            self.cpu_live = True
+        if new_input:
+            for code in p.get("errors", []):
+                self.error_counts[code] = self.error_counts.get(code, 0) + 1
+                if code not in self.errors_seen:
+                    self.errors_seen.add(code)
+                    self._check("error", True, wall, code, None, out, immediate=True, key=("error", code))
         if p.get("status") == "failed":
-            self._check("run_failed", True, mono, wall, p.get("code"), None, out, immediate=True)
+            self._check("run_failed", True, wall, p.get("code"), None, out, immediate=True)
         if done is None:
             return out
-        if self.last_done is None or done != self.last_done:
+        new_sample = self.last_done is None or done != self.last_done
+        if new_sample:
             self.last_done, self.last_move = done, mono
-        s = {"mono": mono, "done": done, "total": total, "cpu_s": cpu_s}
-        if self.samples:
-            prev = self.samples[-1]
-            dt = mono - prev["mono"]
-            if dt > 0:
-                inst = (done - prev["done"]) / dt
-                self.ewma = inst if self.ewma is None else self.alpha * inst + (1 - self.alpha) * self.ewma
-        self.samples.append(s)
-        first = self.samples[0]
-        # the step's own early reference: its first 10 % of work, or its first 5 intervals
-        if self.early is None and len(self.samples) >= 3:
-            enough = (total and done - first["done"] >= 0.1 * total) or (not total and len(self.samples) >= 6)
+            s = {"mono": mono, "done": done, "total": total, "cpu_s": cpu_s}
+            if self.samples:
+                prev = self.samples[-1]
+                dt = mono - prev["mono"]
+                if dt > 0:
+                    inst = (done - prev["done"]) / dt
+                    self.ewma = inst if self.ewma is None else self.alpha * inst + (1 - self.alpha) * self.ewma
+            self.samples.append(s)
+            if len(self.samples) > MAX_SAMPLES:
+                del self.samples[1:len(self.samples) - MAX_SAMPLES + 1]
+        # stall: input arrives, done doesn't move
+        if new_input:
+            self._check("stall", mono - self.last_move >= self.stall_s, wall,
+                        round(mono - self.last_move), self.stall_s, out, immediate=True)
+        cfg = self.step_cfg.get(self.step, {})
+        if new_sample:
+            self._rate_rules(cfg, done, total, cpu_s, mono, wall, out)
+        # the projection holds between change points; once a step overruns it, it moves with the clock
+        if self.eta is not None and self.samples:
+            at = wall - (mono - self.samples[-1]["mono"])
+            self.projected_end = max(at + self.eta, wall) + self._later_s()
+        return out
+
+    def _rate_rules(self, cfg, done, total, cpu_s, mono, wall, out) -> None:
+        first, n = self.samples[0], len(self.samples)
+        # the step's own early reference: its first 10 % of work, or its first 6 change points
+        # (the second also covers a watcher started, or restarted without state, mid-step)
+        if self.early is None and n >= 3:
+            enough = (total and done - first["done"] >= 0.1 * total) or n >= 6
             if enough and mono > first["mono"]:
                 rate = (done - first["done"]) / (mono - first["mono"])
                 eff = None
                 if cpu_s is not None and first["cpu_s"] is not None and cpu_s > first["cpu_s"]:
                     eff = (done - first["done"]) / (cpu_s - first["cpu_s"])
-                self.early = {"rate": rate, "eff": eff, "at": len(self.samples)}
-        # stall: input arrives, done doesn't move
-        if new_input:
-            self._check("stall", mono - self.last_move >= self.stall_s, mono, wall,
-                        round(mono - self.last_move), self.stall_s, out, immediate=True)
-        # recent window for trend and efficiency
-        w = self.samples[-(self.hyst + 2):]
+                self.early = {"rate": rate, "eff": eff, "mono": mono}
+        win = self._window()
         recent_rate = recent_eff = None
-        if len(w) >= 2 and w[-1]["mono"] > w[0]["mono"]:
-            recent_rate = (w[-1]["done"] - w[0]["done"]) / (w[-1]["mono"] - w[0]["mono"])
-            if w[-1]["cpu_s"] is not None and w[0]["cpu_s"] is not None and w[-1]["cpu_s"] > w[0]["cpu_s"]:
-                recent_eff = (w[-1]["done"] - w[0]["done"]) / (w[-1]["cpu_s"] - w[0]["cpu_s"])
-        cfg = self.step_cfg.get(self.step, {})
-        if self.early and recent_rate is not None and len(self.samples) > self.early["at"]:
+        if win and win[1]["mono"] > win[0]["mono"]:
+            a, b = win
+            recent_rate = (b["done"] - a["done"]) / (b["mono"] - a["mono"])
+            if b["cpu_s"] is not None and a["cpu_s"] is not None and b["cpu_s"] > a["cpu_s"]:
+                recent_eff = (b["done"] - a["done"]) / (b["cpu_s"] - a["cpu_s"])
+        after_early = self.early is not None and mono > self.early["mono"]
+        if after_early and recent_rate is not None:
             ref = self.early["rate"]
-            self._check("trend_drop", ref > 0 and recent_rate < (1 - self.trend_drop) * ref, mono, wall,
+            self._check("trend_drop", ref > 0 and recent_rate < (1 - self.trend_drop) * ref, wall,
                         round(recent_rate, 3), round(ref, 3), out)
-        eff_ref = cfg.get("efficiency", [None])[0] if isinstance(cfg.get("efficiency"), list) else None
+        band_eff = cfg.get("efficiency")
+        eff_ref = band_eff[0] if isinstance(band_eff, list) and band_eff else None
         if eff_ref is None and self.early:
             eff_ref = self.early["eff"]
-        if eff_ref and recent_eff is not None and (self.early is None or len(self.samples) > self.early["at"]):
-            self._check("efficiency_drop", recent_eff < (1 - self.eff_drop) * eff_ref, mono, wall,
+        if eff_ref and recent_eff is not None and (band_eff or after_early):
+            self._check("efficiency_drop", recent_eff < (1 - self.eff_drop) * eff_ref, wall,
                         round(recent_eff, 3), round(eff_ref, 3), out)
         band = cfg.get("rate")
-        if band and self.ewma is not None and len(self.samples) >= 3:
+        if band and self.ewma is not None and n >= 3:
             lo, hi = band
-            self._check("rate_low", lo is not None and self.ewma < lo, mono, wall, round(self.ewma, 3), band, out)
-            self._check("rate_high", hi is not None and self.ewma > hi, mono, wall, round(self.ewma, 3), band, out)
+            self._check("rate_low", lo is not None and self.ewma < lo, wall, round(self.ewma, 3), band, out)
+            self._check("rate_high", hi is not None and self.ewma > hi, wall, round(self.ewma, 3), band, out)
         # projection: this step's ETA plus the expected time of every later step
         self.eta = None
         if total and self.ewma and self.ewma > 0:
             self.eta = max(0.0, (total - done) / self.ewma)
         elif cfg.get("budget_s"):
             self.eta = max(0.0, cfg["budget_s"] - (mono - self.step_t0))
-        later = 0.0
-        if self.step in self.steps:
-            for name in self.steps[self.steps.index(self.step) + 1:]:
-                later += float(self.step_cfg[name].get("expected_s", 0))
-        self.projected_end = wall + self.eta + later if self.eta is not None else None
-        if self.deadline and self.projected_end is not None and len(self.samples) >= 3:
+        self.projected_end = wall + self.eta + self._later_s() if self.eta is not None else None
+        if self.deadline and self.projected_end is not None and n >= 3:
             limit = self.deadline - self.margin_s
-            self._check("deadline", self.projected_end > limit, mono, wall,
-                        time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(self.projected_end)),
-                        time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(limit)), out)
-        limits = self.x.get("limits", {})
-        if disk_free is not None and limits.get("disk_free_min_bytes"):
-            self._check("disk_low", disk_free < limits["disk_free_min_bytes"], mono, wall, disk_free,
-                        limits["disk_free_min_bytes"], out)
-        if rss is not None and limits.get("rss_max_bytes"):
-            self._check("rss_high", rss > limits["rss_max_bytes"], mono, wall, rss, limits["rss_max_bytes"], out)
-        return out
+            self._check("deadline", self.projected_end > limit, wall,
+                        c.iso(self.projected_end), c.iso(limit), out)
+
+    # ------------------------------------------------------------ state, so a restart resumes
+
+    def save(self, mono: float, wall: float) -> dict:
+        def w(m):
+            return None if m is None else wall - (mono - m)
+        return {
+            "version": STATE_VERSION, "run": self.x.get("run"), "saved": c.iso(wall),
+            "start_wall": self.start_wall, "step": self.step, "step_t0": w(self.step_t0),
+            "samples": [{"wall": w(s["mono"]), "done": s["done"], "total": s["total"], "cpu_s": s["cpu_s"]}
+                        for s in self.samples],
+            "ewma": self.ewma, "early": (dict(self.early, mono=w(self.early["mono"])) if self.early else None),
+            "last_done": self.last_done, "last_move": w(self.last_move), "cpu_live": self.cpu_live,
+            "fired": [list(k) for k in sorted(self.fired, key=str)],
+            "pending": [[k[0], k[1], n] for k, n in self.pending.items()],
+            "annotations": self.annotations, "errors_seen": sorted(self.errors_seen),
+            "error_counts": self.error_counts,
+        }
+
+    def load(self, st: dict, mono: float, wall: float) -> None:
+        def m(w):
+            return None if w is None else mono - (wall - w)
+        self.start_wall = st.get("start_wall", self.start_wall)
+        self.step, self.step_t0 = st.get("step"), m(st.get("step_t0"))
+        self.samples = [{"mono": m(s["wall"]), "done": s["done"], "total": s.get("total"), "cpu_s": s.get("cpu_s")}
+                        for s in st.get("samples", [])]
+        self.ewma = st.get("ewma")
+        e = st.get("early")
+        self.early = dict(e, mono=m(e["mono"])) if e else None
+        self.last_done, self.last_move = st.get("last_done"), m(st.get("last_move"))
+        self.cpu_live = bool(st.get("cpu_live"))
+        self.fired = {tuple(k) for k in st.get("fired", [])}
+        self.pending = {(k[0], k[1]): k[2] for k in st.get("pending", [])}
+        self.annotations = list(st.get("annotations", []))
+        self.errors_seen = set(st.get("errors_seen", []))
+        self.error_counts = dict(st.get("error_counts", {}))
 
 
 # ---------------------------------------------------------------- progress sources
@@ -237,15 +364,15 @@ class EventsSource:
                 continue
             kind = e.get("kind", "progress")
             if kind == "error":
-                errors.append(str(e.get("code", "error")))
+                errors.append(clean_code(e.get("code", "error")))
                 continue
             p = dict(self.latest or {})
-            for k in ("step", "done", "total", "cpu_s"):
-                if k in e:
-                    p[k] = e[k]
+            p.pop("errors", None)
+            p.update(clean_progress({k: e[k] for k in ("step", "done", "total", "cpu_s") if k in e}))
             if kind in ("done", "failed"):
                 p["status"] = kind
-                p["code"] = e.get("code")
+                p.pop("code", None)
+                p.update(clean_progress({"code": e.get("code")}))
             self.latest = p
         if self.latest is not None:
             self.latest = dict(self.latest, errors=errors)
@@ -283,7 +410,7 @@ class LogSource:
             p = {"done": float(g["done"])}
             if g.get("total"):
                 p["total"] = float(g["total"])
-            if g.get("step"):
+            if g.get("step") and _IDENT.match(g["step"]):
                 p["step"] = g["step"]
             self.latest, new = p, True
         return self.latest, new, False
@@ -310,8 +437,9 @@ class CmdSource:
             v = json.loads(text)
         except ValueError:
             return self.latest, False, False
-        p = {"done": v} if isinstance(v, (int, float)) else v if isinstance(v, dict) else None
-        if p is None or (p.get("done") is None and "status" not in p):
+        p = {"done": v} if isinstance(v, (int, float)) and not isinstance(v, bool) else v if isinstance(v, dict) else None
+        p = clean_progress(p) if p is not None else None
+        if not p or (p.get("done") is None and "status" not in p):
             return self.latest, False, False
         self.latest = p
         return p, True, False
@@ -384,6 +512,8 @@ def main(argv=None) -> int:
     ap.add_argument("--interval", type=float, default=60.0, help="seconds between checks (minimum 10, except in --test-fast)")
     ap.add_argument("--heartbeat", type=float, default=1800.0, help="seconds without new input before exit 20")
     ap.add_argument("--max-wait", type=float, help="exit 40 after this many seconds")
+    ap.add_argument("--fresh", action="store_true",
+                    help="ignore a saved state.json in --out and start the rules from nothing")
     ap.add_argument("--test-fast", action="store_true", help=argparse.SUPPRESS)
     a = ap.parse_args(argv)
     if a.log and not a.progress_regex:
@@ -401,9 +531,21 @@ def main(argv=None) -> int:
     disk_path = a.disk_path or expect.get("limits", {}).get("disk_path")
     start_mono, start_wall = c.monotonic(), time.time()
     fp = c.fingerprint()
-    w = Watcher(expect, start_wall=start_wall, has_cpu=has_pid and c.IS_LINUX, linux=c.IS_LINUX, has_pid=has_pid)
-    last_input = start_mono
+    w = Watcher(expect, start_wall=start_wall, linux=c.IS_LINUX, has_pid=has_pid)
     history: list[dict] = []
+    resumed = None
+    state_path = out / "state.json"
+    if not a.fresh and state_path.exists():
+        try:
+            st = json.loads(state_path.read_text(encoding="utf-8"))
+            if (isinstance(st, dict) and st.get("version") == STATE_VERSION and expect.get("run")
+                    and st.get("run") == expect.get("run")):
+                w.load(st, start_mono, start_wall)
+                history = list(st.get("history", []))
+                resumed = st.get("saved")
+        except (OSError, ValueError, KeyError, TypeError, IndexError):
+            resumed = None
+    last_input = start_mono
     prev_cpu = c.cpu_times()
     probe_s = 0.0
 
@@ -413,11 +555,11 @@ def main(argv=None) -> int:
             "updated": c.utc_now(), "state": state, "run": expect.get("run"),
             "step": w.step, "done": p.get("done"), "total": p.get("total"),
             "rate": round(w.ewma, 4) if w.ewma is not None else None,
-            "eta_s": round(getattr(w, "eta", None)) if getattr(w, "eta", None) is not None else None,
-            "projected_end": (time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(w.projected_end))
-                              if getattr(w, "projected_end", None) else None),
-            "deadline": expect.get("deadline"),
-            "annotations": w.annotations[-20:], "rules_inactive": w.inactive,
+            "eta_s": round(w.eta) if w.eta is not None else None,
+            "projected_end": c.iso(w.projected_end) if w.projected_end else None,
+            "projection_partial": w.projection_partial,
+            "deadline": expect.get("deadline"), "resumed_from": resumed,
+            "annotations": w.annotations[-20:], "error_counts": w.error_counts, "rules_inactive": w.inactive,
             "platform_limited": not c.IS_LINUX,
             "watcher_cpu_s": round(c.own_cpu_s(), 3),
             "probe_s": round(probe_s + getattr(source, "probe_s", 0.0), 3),
@@ -430,13 +572,19 @@ def main(argv=None) -> int:
     def finish(code: int, reason: str, trigger=None) -> int:
         packet = {"exit": code, "reason": reason, "trigger": trigger, "at": c.utc_now(),
                   "run": expect.get("run"), "step": w.step, "progress": source.latest,
-                  "projected_end": (time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(w.projected_end))
-                                    if getattr(w, "projected_end", None) else None),
+                  "projected_end": c.iso(w.projected_end) if w.projected_end else None,
                   "deadline": expect.get("deadline"), "annotations": w.annotations,
+                  "error_counts": w.error_counts,
                   "rules_inactive": w.inactive, "fingerprint": fp, "samples": history[-20:]}
         c.write_json_atomic(out / "packet.json", packet)
+        save_state()
         write_status({0: "done", 10: "triggered", 20: "stale", 30: "lost", 40: "waiting"}[code])
         return code
+
+    def save_state() -> None:
+        st = w.save(c.monotonic(), time.time())
+        st["history"] = history[-60:]
+        c.write_json_atomic(state_path, st)
 
     write_status("starting")
     while True:
@@ -461,8 +609,6 @@ def main(argv=None) -> int:
             machine["mem_available"] = c.meminfo().get("MemAvailable")
         disk_free = shutil.disk_usage(disk_path).free if disk_path else None
         probe_s += c.monotonic() - t0
-        if p is not None and p.get("cpu_s") is not None and "efficiency_drop" in w.inactive:
-            w.inactive.remove("efficiency_drop")
         events = w.observe(now_mono, now_wall, p, cpu_s=cpu, rss=rss, disk_free=disk_free,
                            new_input=new_input)
         history.append({"t": c.utc_now(), "done": (p or {}).get("done"), "step": w.step,
@@ -481,6 +627,7 @@ def main(argv=None) -> int:
         if a.max_wait and now_mono - start_mono >= a.max_wait:
             return finish(EXIT_MAX_WAIT, "max wait reached")
         write_status("running", {"machine": machine, "process": proc})
+        save_state()
         time.sleep(interval)
 
 

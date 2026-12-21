@@ -64,14 +64,36 @@ class TestMasking(unittest.TestCase):
         for n in ("Fargo", "Heat", "Alien"):
             self.assertNotIn(n, everything(d))
 
-    def test_singletons_show_shape_unless_reviewed(self):
+    def test_rare_templates_show_shape_unless_reviewed(self):
         text = "INFO stored 5 rows\nINFO stored 6 rows\nERROR torrent Fargo rejected\n"
         d = run(text)
         self.assertNotIn("Fargo", everything(d))
-        self.assertIn("<w>", everything(d))
-        self.assertEqual(d["masked"]["singleton_templates_as_shape"], 1)
-        shown = run(text, show_singletons=True)
+        self.assertIn("ERROR <w> <w> <w>", everything(d))
+        self.assertEqual(d["masked"]["rare_templates_as_shape"], 2)
+        shown = run(text, show_rare=True)
         self.assertIn("Fargo", everything(shown))
+
+    def test_a_line_repeated_verbatim_is_still_rare(self):
+        d = run("ERROR torrent Fargo rejected\n" * 3)
+        self.assertNotIn("Fargo", everything(d))
+        d = run("WARN cache miss rate high\n" * 5)
+        self.assertEqual(d["templates"][0]["template"], "WARN cache miss rate high")
+
+    def test_terms_are_masked_before_codes_are_kept(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            t = Path(tmp) / "terms.txt"
+            t.write_text("SecretProj\n")
+            terms = digest.load_terms(str(t))
+        d = run("ERROR error=SecretProj code=SecretProj_down reason=ok_reason\n", terms=terms)
+        self.assertNotIn("SecretProj", everything(d))
+        self.assertEqual(d["codes"]["kept"], {"reason=ok_reason": 1})
+
+    def test_compressed_ipv6_is_masked(self):
+        d = run("peer fe80::1ff:fe23:4567:890a%eth0 and ::1 and 2001:db8::8a2e:370:7334 at 12:30:45\n" * 5)
+        text = everything(d)
+        for leak in ("fe80", "1ff", "890a", "2001", "db8", "7334"):
+            self.assertNotIn(leak, text)
+        self.assertIn("<ip>", text)
 
 
 class TestStructure(unittest.TestCase):
@@ -91,6 +113,13 @@ class TestStructure(unittest.TestCase):
         self.assertEqual(len(d["templates"]), 3)
         self.assertEqual(d["dropped"]["templates"], d["templates_total"] - 3)
         self.assertGreater(d["dropped"]["lines"], 0)
+
+    def test_explicit_level_wins(self):
+        d = run("INFO test result: ok. 10 passed; 0 failed\n"
+                "level=info msg=retrying after error\n"
+                "warning: 3 errors found\n"
+                "DEBUG retry failed once\n")
+        self.assertEqual(d["levels"], {"INFO": 3, "WARN": 1})
 
     def test_ansi_and_blank_lines(self):
         d = run("\x1b[31mERROR\x1b[0m boom\n\n")

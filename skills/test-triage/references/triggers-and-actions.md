@@ -11,9 +11,10 @@
 | `trend_drop` | The recent rate is below (1 − `trend_drop`) of the step's early rate | annotate |
 | `efficiency_drop` | Work per CPU-second is below (1 − `efficiency_drop`) of the early or expected value | annotate |
 | `rate_low`, `rate_high` | The smoothed rate is outside the step's `rate` band | annotate |
-| `error` | The first `error` event with a new code | annotate |
+| `error` | The first `error` event with a new code (counts per code are in `status.json`) | annotate |
+| `unknown_step` | An event names a step that isn't in the expectations | annotate |
 
-All but `error`, `stall` and `run_failed` need `hysteresis` checks in a row, and each fires once per step. Exit 20 (heartbeat) means no new input at all; exit 30 means the input vanished.
+The rate rules need `hysteresis` new progress samples in a row, and the limits `hysteresis` checks; `error`, `stall`, `run_failed` and `unknown_step` fire at once. Each fires once per step, and stays fired across a watcher restart. Exit 20 (heartbeat) means no new input at all; exit 30 means the input vanished.
 
 ## First split: which kind of cause
 

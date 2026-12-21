@@ -51,7 +51,7 @@ class TestRules(unittest.TestCase):
             "hysteresis": 3,
         }
         x.update(over)
-        return watch.Watcher(x, start_wall=T0, has_cpu=True, linux=True, has_pid=True)
+        return watch.Watcher(x, start_wall=T0, linux=True, has_pid=True)
 
     def test_slow_step_fires_projection_within_an_hour(self):
         # The drain starts at hour 7. At the expected rate it ends at 10.5 h and the run at 35.5 h.
@@ -77,12 +77,12 @@ class TestRules(unittest.TestCase):
         x = {"deadline": iso(T0 + 10 * 3600), "deadline_margin": 0.0,
              "steps": [{"name": "a", "expected_s": 3600, "budget_s": 4 * 3600},
                        {"name": "b", "expected_s": 9.5 * 3600}]}
-        w = watch.Watcher(x, start_wall=T0, has_cpu=False, linux=True, has_pid=False)
+        w = watch.Watcher(x, start_wall=T0, linux=True, has_pid=False)
         events = run_series(w, "a", 1000.0, [1000.0 / 3600] * 10)
         self.assertIn("deadline", [e["trigger"] for _, e in events])
 
     def test_mid_step_drop_fires_trend_and_efficiency(self):
-        w = self.make(deadline=None)
+        w = self.make(deadline=None, window_s=300)  # a one-hour step: a five-minute window
         total = 1_000_000.0
         fast = total / 3600
         # 10 minutes at full rate, then 40 % slower while the CPU stays saturated
@@ -97,7 +97,7 @@ class TestRules(unittest.TestCase):
 
     def test_hysteresis_stops_flapping(self):
         x = {"steps": [{"name": "s", "rate": [90, None]}], "hysteresis": 3}
-        w = watch.Watcher(x, start_wall=T0, has_cpu=False, linux=True, has_pid=False)
+        w = watch.Watcher(x, start_wall=T0, linux=True, has_pid=False)
         w.alpha = 1.0  # the band sees each interval's rate directly
         rates = [100, 80, 100, 80, 100, 80, 100, 80, 100, 80]  # never three low in a row
         events = run_series(w, "s", 1e9, rates)
@@ -106,7 +106,7 @@ class TestRules(unittest.TestCase):
         self.assertEqual([e["trigger"] for _, e in events].count("rate_low"), 1)
 
     def test_stall_fires_once_and_respects_new_input(self):
-        w = watch.Watcher({"stall_s": 600}, start_wall=T0, has_cpu=False, linux=True, has_pid=False)
+        w = watch.Watcher({"stall_s": 600}, start_wall=T0, linux=True, has_pid=False)
         evs = []
         for i in range(30):
             evs += w.observe(i * 60.0, T0 + i * 60, {"step": "s", "done": 5, "total": 10})
@@ -116,27 +116,103 @@ class TestRules(unittest.TestCase):
 
     def test_actions_table_overrides_defaults(self):
         x = {"actions": {"trend_drop": {"do": "stop", "authorised_by": "owner"}, "deadline": "annotate"}}
-        w = watch.Watcher(x, start_wall=T0, has_cpu=False, linux=True, has_pid=False)
+        w = watch.Watcher(x, start_wall=T0, linux=True, has_pid=False)
         self.assertEqual(w.action("trend_drop"), "stop")
         self.assertEqual(w.action("deadline"), "annotate")
         self.assertEqual(w.action("stall"), "escalate")
 
     def test_errors_annotate_once_per_code(self):
-        w = watch.Watcher({}, start_wall=T0, has_cpu=False, linux=True, has_pid=False)
+        w = watch.Watcher({}, start_wall=T0, linux=True, has_pid=False)
         evs = w.observe(0, T0, {"step": "s", "done": 1, "errors": ["search_timeout", "search_timeout"]})
         evs += w.observe(60, T0 + 60, {"step": "s", "done": 2, "errors": ["search_timeout", "disk_full"]})
         self.assertEqual([e["value"] for e in evs if e["trigger"] == "error"], ["search_timeout", "disk_full"])
 
     def test_failed_run_escalates(self):
-        w = watch.Watcher({}, start_wall=T0, has_cpu=False, linux=True, has_pid=False)
+        w = watch.Watcher({}, start_wall=T0, linux=True, has_pid=False)
         evs = w.observe(0, T0, {"step": "s", "done": 1, "status": "failed", "code": "oom"})
         self.assertEqual(evs[0]["trigger"], "run_failed")
         self.assertEqual(evs[0]["do"], "escalate")
 
     def test_inactive_rules_are_listed(self):
-        w = watch.Watcher({}, start_wall=T0, has_cpu=False, linux=False, has_pid=False)
+        w = watch.Watcher({}, start_wall=T0, linux=False, has_pid=False)
         for rule in ("deadline", "efficiency_drop", "machine", "rss_high"):
             self.assertIn(rule, w.inactive)
+
+
+    def test_sparse_progress_does_not_fire(self):
+        # Progress lands every fifth check (every 5 minutes, checks every minute) at the expected rate.
+        # Read per check, four zero-rate intervals out of five would sink the rate and the projection.
+        x = {"run": "sparse", "deadline": iso(T0 + 12 * 3600),
+             "steps": [{"name": "s", "expected_s": 6 * 3600, "rate": [40.0, None]}]}
+        w = watch.Watcher(x, start_wall=T0, linux=True, has_pid=False)
+        total, rate, evs = 6 * 3600 * 50.0, 50.0, []
+        for i in range(6 * 60):
+            t = i * 60.0
+            done = rate * (t - t % 300)
+            evs += w.observe(t, T0 + t, {"step": "s", "done": done, "total": total}, new_input=(i % 5 == 0))
+        self.assertEqual([e["trigger"] for e in evs], [])
+        self.assertAlmostEqual(w.ewma, rate, delta=1)
+
+    def test_sparse_progress_still_catches_a_real_drop(self):
+        x = {"steps": [{"name": "s"}], "window_s": 600}
+        w = watch.Watcher(x, start_wall=T0, linux=True, has_pid=False)
+        done, evs = 0.0, []
+        for i in range(240):
+            t = i * 60.0
+            if i % 5 == 0:
+                done += (50.0 if i < 60 else 25.0) * 300
+            evs += w.observe(t, T0 + t, {"step": "s", "done": done, "total": 1e9})
+        fired = [e for e in evs if e["trigger"] == "trend_drop"]
+        self.assertEqual(len(fired), 1)
+
+    def test_state_round_trip_keeps_fired_and_early(self):
+        x = {"run": "r1", "deadline": iso(T0 + 3600), "stall_s": 600, "steps": [{"name": "s"}]}
+        w = watch.Watcher(x, start_wall=T0, linux=True, has_pid=False)
+        evs = []
+        for i in range(20):
+            evs += w.observe(i * 60.0, T0 + i * 60, {"step": "s", "done": 10 * i if i < 8 else 70, "total": 1000})
+        self.assertIn("stall", [e["trigger"] for e in evs])
+        st = json.loads(json.dumps(w.save(19 * 60.0, T0 + 19 * 60)))
+        # a new process: its monotonic clock starts somewhere else
+        w2 = watch.Watcher(x, start_wall=T0 + 9999, linux=True, has_pid=False)
+        w2.load(st, 5.0, T0 + 20 * 60)
+        self.assertEqual(w2.start_wall, T0)
+        self.assertEqual(w2.early, dict(w.early, mono=w2.early["mono"]))
+        self.assertAlmostEqual(w2.last_move, 5.0 - (20 * 60 - 7 * 60))
+        evs2 = w2.observe(65.0, T0 + 21 * 60, {"step": "s", "done": 70, "total": 1000})
+        self.assertEqual(evs2, [])  # the stall already fired before the restart
+
+    def test_mid_step_start_gets_an_early_reference(self):
+        # The watcher (re)starts with the step 80 % done: six change points are enough.
+        w = watch.Watcher({"steps": [{"name": "s"}]}, start_wall=T0, linux=True, has_pid=False)
+        for i in range(7):
+            w.observe(i * 60.0, T0 + i * 60, {"step": "s", "done": 800 + i, "total": 1000})
+        self.assertIsNotNone(w.early)
+
+    def test_unknown_step_and_partial_projection(self):
+        x = {"deadline": iso(T0 + 99 * 3600),
+             "steps": [{"name": "a", "expected_s": 60}, {"name": "b", "budget_s": 7200}, {"name": "c"}]}
+        w = watch.Watcher(x, start_wall=T0, linux=True, has_pid=False)
+        evs = []
+        for i in range(5):
+            evs += w.observe(i * 60.0, T0 + i * 60, {"step": "a", "done": i, "total": 100})
+        self.assertTrue(w.projection_partial)
+        self.assertGreaterEqual(w.projected_end, T0 + 4 * 60 + 7200)  # b's budget counts
+        evs += w.observe(400.0, T0 + 400, {"step": "zz", "done": 1})
+        self.assertEqual([e["trigger"] for e in evs], ["unknown_step"])
+
+    def test_efficiency_inactive_until_cpu_is_seen(self):
+        w = watch.Watcher({}, start_wall=T0, linux=True, has_pid=True)
+        w.observe(0, T0, {"step": "s", "done": 1})
+        self.assertIn("efficiency_drop", w.inactive)
+        w.observe(60, T0 + 60, {"step": "s", "done": 2}, cpu_s=3.0)
+        self.assertNotIn("efficiency_drop", w.inactive)
+
+    def test_error_counts(self):
+        w = watch.Watcher({}, start_wall=T0, linux=True, has_pid=False)
+        w.observe(0, T0, {"step": "s", "done": 1, "errors": ["a", "a", "b"]})
+        w.observe(60, T0 + 60, {"step": "s", "done": 1, "errors": ["a"]}, new_input=False)  # repeated read
+        self.assertEqual(w.error_counts, {"a": 2, "b": 1})
 
 
 class TestSources(unittest.TestCase):
@@ -175,6 +251,9 @@ class TestSources(unittest.TestCase):
         p, new, lost = s.read()
         self.assertEqual((p, new, lost), (None, False, False))
         self.assertGreater(s.probe_s, 0.4)
+        s = watch.CmdSource([sys.executable, "-c", "import json; print(json.dumps("
+                             "{'done': 5, 'step': 'x', 'host': 'db1.corp', 'status': '/home/u/secret', 'code': 3}))"], 20)
+        self.assertEqual(s.read()[0], {"done": 5, "step": "x", "code": 3})
         s = watch.CmdSource(["definitely-not-a-command-test-triage"], timeout=5)
         self.assertTrue(s.read()[2])
 
@@ -266,6 +345,24 @@ class TestCli(unittest.TestCase):
             r = self.run_watch("--events", str(ev), "--out", d, "--max-wait", "20")
             self.assertEqual(r.returncode, 10, r.stderr)
             self.assertEqual(json.loads((Path(d) / "packet.json").read_text())["trigger"]["trigger"], "run_failed")
+
+    def test_restart_resumes_without_refiring(self):
+        with tempfile.TemporaryDirectory() as d:
+            ev, ex = Path(d) / "e.jsonl", Path(d) / "x.json"
+            ex.write_text(json.dumps({"run": "resume-test"}))
+            ev.write_text('{"kind":"error","code":"search_timeout"}\n{"kind":"progress","step":"a","done":1}\n')
+            r = self.run_watch("--events", str(ev), "--expect", str(ex), "--out", d, "--max-wait", "0.5")
+            self.assertEqual(r.returncode, 40, r.stderr)
+            self.assertTrue((Path(d) / "state.json").exists())
+            (Path(d) / "watch-events.jsonl").unlink()
+            r = self.run_watch("--events", str(ev), "--expect", str(ex), "--out", d, "--max-wait", "0.5")
+            self.assertEqual(r.returncode, 40, r.stderr)
+            self.assertFalse((Path(d) / "watch-events.jsonl").exists())  # nothing fired twice
+            status = json.loads((Path(d) / "status.json").read_text())
+            self.assertIsNotNone(status["resumed_from"])
+            self.assertEqual(status["annotations"][0]["value"], "search_timeout")
+            r = self.run_watch("--events", str(ev), "--expect", str(ex), "--out", d, "--max-wait", "0.5", "--fresh")
+            self.assertTrue((Path(d) / "watch-events.jsonl").exists())
 
     def test_missing_progress_command_exits_30(self):
         with tempfile.TemporaryDirectory() as d:

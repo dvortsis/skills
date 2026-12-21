@@ -14,17 +14,18 @@ This is a real incident, anonymised. The figures were **estimated from process s
 
 ## The same run with this skill
 
-1. **Cheap rung first (rule 2).** The project's nightly 10M benchmark on the same commit, compared with `compare.py check`, would have shown the drain rate outside its band before the 40-hour run started. Even as `single-sample` evidence, that's enough to hold an expensive run.
+1. **Cheap rung first (rule 2).** If the slowdown shows at 10M too (not checked yet), the project's nightly 10M benchmark on the same commit, compared with `compare.py check`, would have shown the drain rate outside its band before the 40-hour run started. Even as `single-sample` evidence, that's enough to hold an expensive run.
 2. **Instrumentation.** The driver appends a `progress` line every 5 minutes (`done` = searchable rows, `total` = stored rows), or `watch.py --progress-cmd` reads the stats endpoint the driver already polls. `--pidfile` follows the server across its restarts between steps.
 3. **Watching.**
    - The expectations file lists every step with its expected time (from the 10M run scaled up), and the 40-hour deadline.
+   - It also gives the drain an `efficiency` band from the earlier run (rows per CPU-second, from 3.5 h × 2.4 cores). The step was slow from its first minute, so its own early reference would have looked normal; only a band from before can show `efficiency_drop`.
    - In the replay, the drain at 0.6× its expected rate, with 25 hours of later steps, fires `deadline` within the first hour of the step (`test_watch.py`, `test_slow_step_fires_projection_within_an_hour`). The run is still young enough to choose freely.
 4. **Attribution.**
    - The packet would show the machine's busy share near 1.0 (3.9 of 4 cores). Work per CPU-second would be down to about 40 % of before: 3.5 h × 2.4 cores against 5.3 h × 3.9 cores for the same rows.
    - The resource table's first row says more work per unit, not waiting and not disk. The cheapest separating test is the 10M rung with each of the three changes reverted, run in parallel with the long run.
 5. **Continue or restart?**
    - The later steps (query load at scale, backup and restore) had never been measured at this size, so continuing gave first-ever numbers. The rule says continue, and attribute on the cheap rung.
-   - The authority table already allowed "keep the store if the run ends at its deadline", so nobody had to be asked.
+   - An authority table written before the run, allowing "keep the store if the run ends at its deadline", would have meant nobody had to be asked. In the real run that permission was given part-way through.
 6. **Evidence before clean-up.**
    - `digest.py` over the server log before the clean-up keeps `http: 503` and `error=search_timeout` without keeping any names.
    - That alone would have answered the earlier run's open question without a re-run.

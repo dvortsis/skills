@@ -19,6 +19,11 @@ def utc_now() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+def iso(ts: float) -> str:
+    """A Unix timestamp as UTC with a Z suffix, to the second."""
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(ts))
+
+
 def parse_utc(text: str) -> float:
     """Parse an ISO 8601 time (Z or an offset) into a Unix timestamp."""
     text = text.strip()

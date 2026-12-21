@@ -5,7 +5,10 @@
   compare.py check RUN.json --first-run --priors P  no history yet: against priors scaled from smaller runs
   compare.py accept RUN.json --history DIR --by WHO add a valid run to the history
 
-check exits 1 when a gating metric is worse, 0 otherwise, 2 on bad input. Verdicts say how
+check exits 1 when a gating metric is worse; 3 when none is worse but a gating metric has no
+baseline on this kind of machine (gate_unchecked: the gate wasn't applied, so a pass isn't
+shown); 0 when every gating metric was checked and none is worse; 2 on bad input, including a
+--history folder that doesn't exist. A first run (--first-run) never gates. Verdicts say how
 much evidence they rest on: `n>=5` (median and a bootstrap 95 % interval), `few-samples`,
 `single-sample`, or `prior` (first run; never gates). Runs on a different machine kind
 (fingerprint id) are listed apart as cross-environment and never gate.
@@ -120,7 +123,8 @@ def check(run: dict, history: list[dict], *, k=5, min_effect=0.05, few_effect=0.
             cross.append(cr)
     return {"mode": "history", "baseline_runs": len(same), "rows": rows, "cross_environment": cross,
             "context_diff": context_diff(run, same[-1] if same else None),
-            "gate_failed": any(r["gate"] and r["verdict"] == "worse" for r in rows)}
+            "gate_failed": any(r["gate"] and r["verdict"] == "worse" for r in rows),
+            "gate_unchecked": [r["metric"] for r in rows if r["gate"] and r["verdict"] == "no-baseline"]}
 
 
 def predict(points: list[dict], target: float, scaling: str) -> float | None:
@@ -155,11 +159,12 @@ def first_run(run: dict, priors: dict, *, few_effect=0.15) -> dict:
             row["verdict"] = "no-prior"
         rows.append(row)
     return {"mode": "first-run", "baseline_runs": 0, "rows": rows, "cross_environment": [],
-            "context_diff": {}, "gate_failed": False}
+            "context_diff": {}, "gate_failed": False, "gate_unchecked": []}
 
 
 def render(res: dict) -> str:
-    out = [f"mode {res['mode']}, baseline runs {res['baseline_runs']}, gate failed: {res['gate_failed']}"]
+    out = [f"mode {res['mode']}, baseline runs {res['baseline_runs']}, gate failed: {res['gate_failed']}"
+           + (f", gate unchecked: {', '.join(res['gate_unchecked'])}" if res["gate_unchecked"] else "")]
     out.append("metric | run | baseline | ratio | verdict | evidence | gate")
     for r in res["rows"] + res["cross_environment"]:
         ci = f" ci95 {r['ci95']}" if "ci95" in r else ""
@@ -217,13 +222,15 @@ def main(argv=None) -> int:
         else:
             if not a.history:
                 ap.error("check needs --history, or --first-run with --priors")
+            if not Path(a.history).is_dir():
+                raise OSError(f"no history folder: {a.history}")
             res = check(run, load_history(Path(a.history)), k=a.k, min_effect=a.min_effect,
                         few_effect=a.few_effect)
     except (OSError, ValueError, KeyError) as e:
         print(f"compare: bad input: {e}", file=sys.stderr)
         return 2
     print(json.dumps(res, indent=2) if a.json else render(res))
-    return 1 if res["gate_failed"] else 0
+    return 1 if res["gate_failed"] else 3 if res["gate_unchecked"] else 0
 
 
 if __name__ == "__main__":

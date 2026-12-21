@@ -24,7 +24,7 @@ One JSON object per line, appended by the test or its driver. Any language can w
 - **Flush each line.** The watcher only reads lines that end in a newline.
 - **Can't change the run?**
   - `watch.py --log run.log --progress-regex 'stored (?P<done>\d+) of (?P<total>\d+)'` reads progress from an existing log.
-  - `watch.py --progress-cmd <argv>` runs a command each interval. It must print a number or `{"done": n, "total": n, "step": "..."}`. The command runs without a shell, has a timeout (`--progress-timeout`), and its own time is recorded as `probe_s`. Keep it cheap: a `count(*)` over a huge table perturbs the run it measures.
+  - `watch.py --progress-cmd <argv>` runs a command each interval. It must print a number or `{"done": n, "total": n, "step": "..."}`. Only `step`, `done`, `total`, `cpu_s`, `status` and `code` are kept, as numbers or identifier-like words; anything else it prints is dropped. The command runs without a shell, has a timeout (`--progress-timeout`), and its own time is recorded as `probe_s`. Keep it cheap: a `count(*)` over a huge table perturbs the run it measures.
 
 ## 2. `expectations.json` (the run contract, written before the run)
 
@@ -50,18 +50,19 @@ One JSON object per line, appended by the test or its driver. Any language can w
 
 | Key | Default | Meaning |
 |---|---|---|
-| `steps` | none | Ordered. `expected_s` feeds the projection for steps not yet started; `budget_s` is the step's limit and the ETA fallback when `total` is unknown; `rate` is a `[low, high]` band (either may be `null`); `efficiency` may be `[work per CPU-second, null]`. Always say where each number came from. |
+| `steps` | none | Ordered. `expected_s` feeds the projection for steps not yet started (`budget_s` stands in when it's missing; with neither, `status.json` shows `projection_partial`); `budget_s` is the step's limit and the ETA fallback when `total` is unknown; `rate` is a `[low, high]` band (either may be `null`); `efficiency` may be `[work per CPU-second, null]`. Always say where each number came from. |
 | `deadline` | none | The run's hard end. Without it the projection rule is inactive. |
 | `deadline_margin` | 0.1 | Fire when the projected end passes the deadline less this share of the run's length. |
 | `stall_s` | 1800 | Input keeps arriving but `done` hasn't moved for this long. |
-| `trend_drop` | 0.3 | Fire when the recent rate falls below (1 − x) of the step's own early rate (its first 10 % of work, or first 5 intervals). |
+| `trend_drop` | 0.3 | Fire when the recent rate falls below (1 − x) of the step's own early rate (its first 10 % of work, or its first 6 progress changes, which also covers a watcher started mid-step). |
 | `efficiency_drop` | 0.3 | The same, for work per CPU-second. |
-| `hysteresis` | 3 | A condition must hold this many checks in a row. Each trigger fires once per step. |
+| `window_s` | 600 | The recent window for `trend_drop` and `efficiency_drop`: at least this long, and at least 3 typical gaps between progress changes. Shorten it for steps under an hour. |
+| `hysteresis` | 3 | A rate condition must hold for this many new progress samples in a row; disk and memory limits count checks. A sample is kept only when `done` changes, so a source that reports every few minutes isn't read as a run that keeps stopping. Each trigger fires once per step. |
 | `actions` | see below | `do` is `stop`, `escalate` or `annotate`; `authorised_by` names a role. |
 
 **Default actions:**
 - `escalate`: `deadline`, `stall`, `disk_low`, `rss_high`, `run_failed`.
-- `annotate`: `trend_drop`, `efficiency_drop`, `rate_low`, `rate_high`, `error`.
+- `annotate`: `trend_drop`, `efficiency_drop`, `rate_low`, `rate_high`, `error`, `unknown_step` (an event names a step that isn't in `steps`).
 
 On a first run, keep everything but hard-limit triggers on `annotate` (see first-run.md).
 
@@ -84,7 +85,7 @@ On a first run, keep everything but hard-limit triggers on `annotate` (see first
 
 - `value` or `samples` (repeats).
 - `better` is `higher` or `lower`. Without it a comparison can't say "worse".
-- `gate: true` makes `compare.py check` exit 1 when the metric is worse.
+- `gate: true` makes `compare.py check` exit 1 when the metric is worse, and exit 3 when it has no baseline on this kind of machine (the gate wasn't applied).
 - **Fingerprint:**
   - Get it from `python -c "import sys; sys.path.insert(0, 'scripts'); import _common, json; print(json.dumps(_common.fingerprint()))"`.
   - `id` hashes only the coarse fields (OS, architecture, CPU model, cores, memory in GiB), so the same kind of machine compares. `context` holds finer versions for the context diff.

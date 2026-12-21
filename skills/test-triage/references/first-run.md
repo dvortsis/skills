@@ -21,7 +21,7 @@ Write each number with its source. Prefer, in this order:
 
 1. **Written limits:** service-level objectives, budgets, owner-set lines. They need no history.
 2. **Smaller runs of the same thing:** a 1/10 or 1/50 scale run on the same commit and machine. Scale it with `compare.py check --first-run --priors` (log-log fit). Treat the result as a hint: costs may not scale smoothly (caches, merges and memory limits change with size).
-3. **A calibration slice:** the first minutes, or first 1 % of the work, of this run. `watch.py` uses it automatically for trend and efficiency.
+3. **A calibration slice:** the start of each step of this run (its first 10 % of work, or its first 6 progress changes). `watch.py` uses it automatically as the reference for trend and efficiency. A step that is slow from its first minute looks normal against its own start, so give it an `efficiency` or `rate` band from any earlier run you have.
 4. **First principles:** bytes to move over measured bandwidth; work units over measured per-unit cost.
 
 ## A quick machine check before a long run

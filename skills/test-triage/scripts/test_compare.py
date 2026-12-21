@@ -58,6 +58,7 @@ class TestCheck(unittest.TestCase):
         self.assertEqual(res["rows"][0]["verdict"], "no-baseline")
         self.assertEqual(res["cross_environment"][0]["evidence"], "cross-environment")
         self.assertFalse(res["gate_failed"])
+        self.assertEqual(res["gate_unchecked"], ["rate"])
 
     def test_only_last_k_accepted(self):
         hist = [record(f"2026-01-{i:02d}T00:00:00Z", value=v) for i, v in [(1, 10), (2, 100), (3, 100)]]
@@ -111,6 +112,18 @@ class TestCli(unittest.TestCase):
             self.assertEqual(self.cli("accept", str(other), "--history", str(hist), "--by", "runner").returncode, 2)
             self.assertEqual(self.cli("accept", str(other), "--history", str(hist), "--by", "runner",
                                       "--cross-env").returncode, 0)
+
+    def test_unchecked_gate_exits_3_and_missing_history_exits_2(self):
+        with tempfile.TemporaryDirectory() as d:
+            hist = Path(d) / "history"
+            hist.mkdir()
+            run = Path(d) / "run.json"
+            run.write_text(json.dumps(record("2026-02-01T00:00:00Z", value=50, accepted=False)))
+            r = self.cli("check", str(run), "--history", str(hist))
+            self.assertEqual(r.returncode, 3, r.stdout + r.stderr)
+            self.assertIn("gate unchecked: rate", r.stdout)
+            r = self.cli("check", str(run), "--history", str(Path(d) / "typo"))
+            self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
 
     def test_bad_input_exits_2(self):
         with tempfile.TemporaryDirectory() as d:

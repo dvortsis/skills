@@ -6,7 +6,7 @@ The point of the watcher is that no agent spends tokens while a run is healthy. 
 
 | Host | How to wait |
 |---|---|
-| **Claude Code** | Start `watch.py` as a background command. The session is woken when it exits, and reads `packet.json` then. In a session that must stay responsive, a background command with a timeout up to the host's limit is enough; on timeout, restart it (it resumes from the files). |
+| **Claude Code** | Start `watch.py` as a background command. The session is woken when it exits, and reads `packet.json` then. In a session that must stay responsive, a background command with a timeout up to the host's limit is enough; on timeout, restart it with the same `--out`. It resumes from `state.json` when the expectations' `run` is the same: fired triggers stay fired and the step's early reference is kept, so nothing needs acknowledging. |
 | **Codex and other CLIs without background wake-ups** | Run `watch.py --max-wait <seconds>` as a blocking call. Exit 40 means "nothing yet": run it again. Each call costs one short turn, not a check of the run. |
 | **Scheduled checks** (cron, CI schedules, a host's scheduled tasks) | Read only `status.json`: its `updated` age and `state`. Do nothing else unless the state changed or the age is stale. |
 | **Several agents on one run** | One watcher. Others read `status.json`; nobody re-runs the checks. |

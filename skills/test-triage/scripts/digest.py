@@ -5,15 +5,22 @@ Read a digest instead of the raw log: it costs far fewer tokens. Take one before
 clean-up that deletes logs: it keeps the evidence without keeping the content.
 
 How a line is reduced:
-1. Codes are pulled out first, before anything is masked: `HTTP/x.y NNN`, `status=NNN`,
-   `code=...`, `exit code N`, and the value of any allowlisted key (error, code, kind,
-   reason, status, level, ... and --keep-key) when the value looks like an identifier.
-2. Shapes are masked: e-mail addresses, URLs, IP addresses, paths, hex and base64 runs,
-   hostnames, quoted strings, numbers, and every term in --terms.
-3. Lines are clustered Drain-style (same token count, at least half the tokens equal);
+1. Every term in --terms is masked first, so no later step can copy one out.
+2. Codes are pulled out before the shapes are masked: `HTTP/x.y NNN`, `status=NNN`,
+   `exit code N`, and the value of any allowlisted key (error, code, kind, reason, status,
+   level, ... and --keep-key) when the value looks like an identifier.
+3. Shapes are masked: e-mail addresses, URLs, IPv4 and IPv6 addresses, paths, hex and base64
+   runs, hostnames, quoted strings and numbers.
+4. Lines are clustered Drain-style (same token count, at least half the tokens equal);
    tokens that vary between lines of a cluster become <*>.
-4. A template only one line produced is shown as its shape: words that never appear in a
-   repeated template become <w>, unless --show-singletons is given after a review.
+5. A template shows its words only when it has a <*> (its varying parts are masked) or came
+   from at least 5 lines. Any other template is shown as its shape: words that don't appear
+   in a shown template become <w>, unless --show-rare is given after a review. A line that
+   repeats a few times verbatim is as identifying as a line seen once.
+
+The level is the line's own level word (TRACE, DEBUG, INFO, WARN, ERROR, FATAL, in capitals,
+or level=...) when it has one; otherwise words such as error, failed or panic decide, but
+"0 failed" and "0 errors" don't count.
 
 No raw line is printed. A digest is masked, not scrubbed: review it before it leaves the
 machine. Standard library only. Exit 0, or 2 when the input can't be read.
@@ -32,6 +39,11 @@ HEXLIKE = re.compile(r"[0-9a-f]{8,}", re.I)
 LEVEL_RE = re.compile(
     r"\b(fatal|panic(?:ked)?|critical|error|err|fail(?:ed|ure|s)?|warn(?:ing)?)\b", re.I
 )
+EXPLICIT_LEVEL = re.compile(r"\b(TRACE|DEBUG|INFO|WARN(?:ING)?|ERROR|FATAL|CRITICAL|PANIC)\b")
+LEVEL_KV = re.compile(r"\blevel\s*[=:]\s*[\"']?([A-Za-z]+)", re.I)
+ZERO_COUNT = re.compile(r"\b0\s+(?:failed|failures?|errors?|warnings?)\b", re.I)
+LEVEL_WORDS = frozenset({"TRACE", "DEBUG", "INFO", "WARN", "WARNING", "ERROR", "FATAL", "CRITICAL", "PANIC"})
+SHOW_MIN_COUNT = 5
 ANSI = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
 TS = re.compile(r"\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:[.,]\d+)?(?:Z|[+-]\d{2}:?\d{2})?")
 KV = re.compile(
@@ -49,7 +61,10 @@ MASKS = [
     (re.compile(r"\b[\w.+-]+@[\w-]+(?:\.[\w-]+)+\b"), "<email>"),
     (re.compile(r"\b[a-z][a-z0-9+.-]*://\S+", re.I), "<url>"),
     (re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}(?::\d+)?\b"), "<ip>"),
-    (re.compile(r"(?<![\w:])(?:[0-9a-f]{1,4}:){2,7}[0-9a-f]{0,4}(?![\w:])", re.I), "<ip>"),
+    # IPv6, full or compressed (fe80::1ff:fe23:4567:890a, ::1), with an optional zone; a
+    # compressed form needs "::", a full one seven colons, so times such as 12:30:45 are left
+    (re.compile(r"(?<![\w:])(?=[0-9a-f:]*::|(?:[0-9a-f]{1,4}:){7})(?:[0-9a-f]{0,4}:){2,7}[0-9a-f]{0,4}"
+                r"(?:%[\w.]+)?(?![\w:])", re.I), "<ip>"),
     (re.compile(r"(?:[A-Za-z]:)?(?:[\\/][\w.@+~-]+){2,}[\\/]?"), "<path>"),
     (re.compile(r"\b[0-9a-f]{8,}\b", re.I), "<hex>"),
     (re.compile(r"\b[A-Za-z0-9+/_-]{24,}={0,2}"), "<b64>"),
@@ -73,8 +88,25 @@ def load_terms(path):
     return re.compile("|".join(re.escape(t) for t in sorted(terms, key=len, reverse=True)), re.I)
 
 
+def _rank_word(w: str) -> str | None:
+    w = w.lower()
+    if w in ("trace", "debug", "info", "notice"):
+        return "INFO"
+    if w.startswith(("fatal", "panic", "critical", "crit", "emerg", "alert")):
+        return "FATAL"
+    if w.startswith("warn"):
+        return "WARN"
+    if w.startswith(("err", "fail")):
+        return "ERROR"
+    return None
+
+
 def level_of(line: str) -> str:
-    m = LEVEL_RE.search(line)
+    """The line's own level word wins; failing that, the first word that sounds like trouble."""
+    m = LEVEL_KV.search(line) or EXPLICIT_LEVEL.search(line)
+    if m and _rank_word(m.group(1)):
+        return _rank_word(m.group(1))
+    m = LEVEL_RE.search(ZERO_COUNT.sub(" ", line))
     if not m:
         return "INFO"
     w = m.group(1).lower()
@@ -83,8 +115,8 @@ def level_of(line: str) -> str:
     return "WARN" if w.startswith("warn") else "ERROR"
 
 
-def extract_codes(line: str, keep_keys) -> list[tuple[str, str]]:
-    """Codes found in the raw line, before any masking."""
+def extract_codes(line: str, keep_keys, terms=None) -> list[tuple[str, str]]:
+    """Codes found in the line before its shapes are masked (its terms already are)."""
     found = []
     for kind, rx in CODE_PATTERNS:
         found.extend((kind, c) for c in rx.findall(line))
@@ -93,6 +125,8 @@ def extract_codes(line: str, keep_keys) -> list[tuple[str, str]]:
         value = m.group("qval") if m.group("q2") else m.group("val")
         if key in keep_keys and value and IDENT.fullmatch(value) and not HEXLIKE.fullmatch(value):
             found.append(("kept", f"{key}={value}"))
+    if terms is not None:
+        found = [(k, v) for k, v in found if not terms.search(v)]
     return found
 
 
@@ -113,8 +147,8 @@ def _index(s: str) -> int:
     return n
 
 
-def mask(line: str, keep_keys, terms) -> str:
-    """Mask shapes and terms; keep allowlisted identifier values in place."""
+def mask(line: str, keep_keys, terms=None) -> str:
+    """Mask terms and shapes; keep allowlisted identifier values in place."""
     if terms is not None:
         line = terms.sub("<term>", line)
     slots: list[str] = []
@@ -154,7 +188,7 @@ RANK = {"FATAL": 0, "ERROR": 1, "WARN": 2, "INFO": 3}
 
 
 def digest(lines, *, keep_keys=KEEP_KEYS, terms=None, max_templates=50, tail=20,
-           show_singletons=False) -> dict:
+           show_rare=False) -> dict:
     buckets: dict[int, list[Cluster]] = {}
     clusters: list[Cluster] = []
     codes = {"http": Counter(), "exit": Counter(), "kept": Counter()}
@@ -170,11 +204,13 @@ def digest(lines, *, keep_keys=KEEP_KEYS, terms=None, max_templates=50, tail=20,
         ts = m.group(0) if m else None
         if m:
             line = line[:m.start()] + " " + line[m.end():]
-        for kind, value in extract_codes(line, keep_keys):
+        if terms is not None:
+            line = terms.sub("<term>", line)
+        for kind, value in extract_codes(line, keep_keys, terms):
             codes[kind][value] += 1
         lv = level_of(line)
         levels[lv] += 1
-        tokens = mask(line, keep_keys, terms).split()[:80]
+        tokens = mask(line, keep_keys).split()[:80]
         if not tokens:
             continue
         bucket = buckets.setdefault(len(tokens), [])
@@ -203,12 +239,16 @@ def digest(lines, *, keep_keys=KEEP_KEYS, terms=None, max_templates=50, tail=20,
             if len(recent) > tail * 8:
                 del recent[: len(recent) - tail * 8]
 
-    vocab = {t for c in clusters if c.count > 1 for t in c.tokens if not PLACEHOLDER.match(t)}
+    def open_words(c: Cluster) -> bool:
+        return show_rare or c.count >= SHOW_MIN_COUNT or "<*>" in c.tokens
+
+    vocab = {t for c in clusters if open_words(c) for t in c.tokens if not PLACEHOLDER.match(t)}
 
     def text(c: Cluster) -> str:
         toks = c.tokens
-        if c.count == 1 and not show_singletons:
-            toks = [t if PLACEHOLDER.match(t) or "=" in t and t.split("=", 1)[0].lower() in keep_keys
+        if not open_words(c):
+            toks = [t if PLACEHOLDER.match(t) or t in LEVEL_WORDS
+                    or "=" in t and t.split("=", 1)[0].lower() in keep_keys
                     or t in vocab or not re.search(r"[A-Za-z]", t) else "<w>" for t in toks]
         return " ".join(toks)[:300]
 
@@ -221,7 +261,7 @@ def digest(lines, *, keep_keys=KEEP_KEYS, terms=None, max_templates=50, tail=20,
         if len(last) >= tail:
             break
     last.reverse()
-    singletons = sum(1 for c in clusters if c.count == 1)
+    rare = sum(1 for c in clusters if not open_words(c))
     return {
         "lines": total,
         "templates_total": len(clusters),
@@ -230,7 +270,7 @@ def digest(lines, *, keep_keys=KEEP_KEYS, terms=None, max_templates=50, tail=20,
         "templates": [{"template": text(c), "count": c.count, "level": c.level,
                        "first": c.first, "last": c.last} for c in shown],
         "last_warn_or_worse": [text(clusters[i]) for i in last],
-        "masked": {"singleton_templates_as_shape": 0 if show_singletons else singletons},
+        "masked": {"rare_templates_as_shape": rare},
         "dropped": {
             "templates": len(clusters) - len(shown),
             "lines": sum(c.count for c in ranked[max_templates:]) + overflow,
@@ -249,7 +289,7 @@ def render(d: dict) -> str:
     if d["last_warn_or_worse"]:
         out.append("last warn-or-worse templates, oldest first:")
         out.extend(f"  {t}" for t in d["last_warn_or_worse"])
-    out.append(f"masked: {d['masked']['singleton_templates_as_shape']} one-line templates shown as shape; "
+    out.append(f"masked: {d['masked']['rare_templates_as_shape']} rare templates shown as shape; "
                f"dropped: {d['dropped']['templates']} templates, {d['dropped']['lines']} lines")
     return "\n".join(out)
 
@@ -261,8 +301,8 @@ def main(argv=None) -> int:
     p.add_argument("--tail", type=int, default=20, help="last distinct warn-or-worse templates to list")
     p.add_argument("--keep-key", action="append", default=[], help="another key whose identifier value is kept")
     p.add_argument("--terms", help="file of project terms to mask, one per line")
-    p.add_argument("--show-singletons", action="store_true",
-                   help="show the words of one-line templates (only after someone has reviewed them)")
+    p.add_argument("--show-rare", "--show-singletons", dest="show_rare", action="store_true",
+                   help="show the words of rare templates too (only after someone has reviewed them)")
     p.add_argument("--json", action="store_true", help="print JSON instead of a table")
     a = p.parse_args(argv)
     keep = KEEP_KEYS | {k.lower() for k in a.keep_key}
@@ -270,11 +310,11 @@ def main(argv=None) -> int:
         terms = load_terms(a.terms)
         if a.log == "-":
             d = digest(sys.stdin, keep_keys=keep, terms=terms, max_templates=a.max_templates,
-                       tail=a.tail, show_singletons=a.show_singletons)
+                       tail=a.tail, show_rare=a.show_rare)
         else:
             with open(a.log, encoding="utf-8", errors="replace") as f:
                 d = digest(f, keep_keys=keep, terms=terms, max_templates=a.max_templates,
-                           tail=a.tail, show_singletons=a.show_singletons)
+                           tail=a.tail, show_rare=a.show_rare)
     except OSError as e:
         print(f"digest: can't read input: {e.strerror}", file=sys.stderr)
         return 2

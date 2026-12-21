@@ -38,6 +38,8 @@ Get from "a test shows a problem" to the right action in minutes, and spend agen
 4. **Start the watcher in the background**, then stop spending tokens until it exits:
    `python scripts/watch.py --events run/events.jsonl --expect expectations.json --out run/watch --pidfile run/server.pid`
    Exit codes: `0` done, `10` stop or escalate trigger, `20` no new input (heartbeat), `30` input lost, `40` `--max-wait` reached. Annotate triggers never exit.
+   - `--progress-cmd` takes the rest of the command line, so put it last.
+   - Started again with the same `--out` and the same `run` name, the watcher resumes from `state.json`: fired triggers stay fired. `--fresh` starts over.
 5. **On exit, read `packet.json`**: the trigger, the value against the expectation, the projection, the last samples and the machine. Then classify and attribute with [triggers-and-actions.md](references/triggers-and-actions.md): its resource-pattern table turns the numbers into a likely cause and the cheapest test that separates the candidates.
 6. **Continue, or stop and restart?**
    - **Stop now** if a hard limit is projected to be breached, the result can no longer be accepted, or what's still to learn can be had more cheaply on a smaller rung.
@@ -48,6 +50,7 @@ Get from "a test shows a problem" to the right action in minutes, and spend agen
 ## Workflow C: a regression between builds
 
 1. `python scripts/compare.py check run.json --history results/history`. It labels its evidence (`n>=5`, `few-samples`, `single-sample`) and lists other machine kinds apart. Read [comparison.md](references/comparison.md) before trusting a verdict.
+   - Exit `1`: a gated metric is worse. Exit `3`: a gated metric has no baseline on this kind of machine, so the gate wasn't applied; treat that as "not checked", never as a pass. Exit `2`: bad input, including a missing history folder.
 2. Check the context diff (build, config, kernel, runtime) before blaming code.
 3. Bisect the commit range on the cheapest rung that reproduces it (`git bisect run` with a script that runs that rung and `compare.py`).
 
@@ -60,7 +63,7 @@ Get from "a test shows a problem" to the right action in minutes, and spend agen
 
 ## Privacy
 
-Digests and packets mask numbers, hashes, paths, addresses, hostnames, e-mail addresses, quoted strings and project terms (`--terms`). Masked is not scrubbed: review a digest before it leaves the machine. The fingerprint never holds a hostname, user name or address.
+Digests and packets mask numbers, hashes, paths, addresses, hostnames, e-mail addresses, quoted strings and project terms (`--terms`, masked before anything else). A digest template shows its words only when its varying parts became `<*>` or it came from at least 5 lines; rarer ones are shown as their shape (`--show-rare` after a review). Progress sources keep only numbers and identifier-like words. Masked is not scrubbed: review a digest before it leaves the machine. The fingerprint never holds a hostname, user name or address.
 
 ## Scripts and references
 

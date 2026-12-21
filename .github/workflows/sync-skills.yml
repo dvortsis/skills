@@ -42,7 +42,7 @@ jobs:
       - name: Unit-test test-triage on Windows
         run: python -m unittest discover -s skills/test-triage/scripts -p "test_*.py"
   distribute:
-    needs: validate
+    needs: [validate, test-windows]
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.SKILL_TARGETS != ''
     runs-on: ubuntu-latest
     strategy:
