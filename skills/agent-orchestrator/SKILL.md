@@ -13,7 +13,7 @@ Before launching workers, extract from the user's request:
 1. **Target worker agent(s):** `codex`, `claude`, `agy` (including the orchestrator's own CLI for self-orchestration).
 2. **Orchestration behavior:** exact workflow requested (e.g., collaborative planning over N rounds, multi-round debate until consensus, parallel independent council, builder + reviewer loop, sharded implementation, or custom rules).
 3. **Model & effort per agent:** exact `--model` (and optional `--effort`: `low`, `medium`, `high`, `xhigh`, `max`) requested for each role.
-   - Omit `--model` only when the user leaves it unspecified (uses that CLI's default).
+   - Omit `--model` only when the user leaves it unspecified (uses that CLI's default). For Claude workers, `dispatch.py` still resolves a family set in Claude Code's settings (for example `opus[1m]`) to the newest model.
    - **Always use the newest model in the requested family.** When the user names a family ("Opus", "Sonnet", "Fable", "Haiku", "Astra", "Neon"), pass the bare family name, such as `--model opus`, not a versioned ID from memory. `dispatch.py` resolves it each turn to the newest model that CLI lists, so a new release (for example Opus 5.6) is used as soon as it ships. The result reports `model_requested` and the `model` that ran.
    - Pass a full versioned ID, or add `--exact-model`, only when the user asks for that exact version. Full IDs are never changed.
    - **Never silently substitute or downgrade a requested model.** If a CLI rejects a model ID, stop and report the exact error. Run `--list-models <agent>` to see each family's newest model.

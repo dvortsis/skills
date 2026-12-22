@@ -15,7 +15,7 @@ Take these from the request. Use the default when one is missing, and mention a 
 | Criteria, in rank order | The user's order. If none, infer two to four from the project and the request, and label them as inferred. |
 | Invariants | The project's guiding principles: look in `AGENTS.md`, `CLAUDE.md`, the README, architecture and decision docs, and earlier user instructions. |
 | Research | Check existing open source and prior art when the plan would build something that may already exist. |
-| Model and effort | What the user specified, otherwise the CLI's defaults. |
+| Model and effort | What the user specified, otherwise the CLI's defaults. A model family always runs on its newest model (see SKILL.md Step 1). |
 | Deliverable | The final plan in your reply, in the format in section 10. |
 
 **Ranked criteria are ordered.** A lower criterion decides only when options are about equal on every higher one. Do not average them into one score, because that lets a fast build outvote the performance the user ranked first.

@@ -309,18 +309,25 @@ def dispatch_turn(
     executable: str = "",
     exact_model: bool = False,
     model_resolver=model_catalog.resolve_model,
+    default_model_reader=model_catalog.claude_default_model,
 ) -> dict[str, Any]:
     """Execute one headless turn for the selected agent and return structured metadata.
 
     A bare family name (opus, sonnet, astra, neon, ...) runs on the newest model in that family unless
-    exact_model is set; a full model ID is passed through as given.
+    exact_model is set; a full model ID is passed through as given. With no model, a Claude turn resolves
+    the family set in Claude Code's settings, because the CLI's own alias can trail a new release.
     """
     exe = executable or resolve_executable(agent)
+    work_dir = cwd or os.getcwd()
     model_requested = model
     model_note = ""
     if model and not exact_model:
         model, model_note = model_resolver(agent, model, effort=effort)
-    work_dir = cwd or os.getcwd()
+    elif not model and not exact_model and agent == "claude":
+        configured = default_model_reader(work_dir)
+        resolved, note = model_resolver(agent, configured, effort=effort) if configured else ("", "")
+        if resolved and resolved != configured:
+            model, model_note = resolved, f"Default model from Claude Code settings: {note}"
     temp_out_path = ""
     codex_out_path = out_file
 

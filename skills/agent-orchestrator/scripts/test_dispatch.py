@@ -229,6 +229,7 @@ class TestDispatchEndToEnd(unittest.TestCase):
 
             res = dispatch.dispatch_turn(
                 agent="claude",
+                default_model_reader=lambda cwd: "",
                 prompt_text="Review plan",
                 mode="readonly",
                 model="sonnet",
@@ -334,6 +335,42 @@ class TestModelResolution(unittest.TestCase):
             model_resolver=lambda *a, **kw: self.fail("exact_model must skip resolution"),
         )
         self.assertEqual(pinned["model"], "sonnet")
+
+    def test_claude_default_model_family_is_resolved(self) -> None:
+        seen: list[list[str]] = []
+
+        def runner(cmd, **kw):
+            seen.append(cmd)
+            return subprocess.CompletedProcess(cmd, 0, json.dumps({"session_id": "s", "result": "ok"}), "")
+
+        def resolver(agent, model, effort=""):
+            return ("claude-opus-9-9[1m]", "resolved") if model == "opus[1m]" else (model, "")
+
+        res = dispatch.dispatch_turn(
+            agent="claude", prompt_text="x", executable="claude", runner=runner,
+            model_resolver=resolver, default_model_reader=lambda cwd: "opus[1m]",
+        )
+        self.assertEqual((res["model"], res["model_requested"]), ("claude-opus-9-9[1m]", ""))
+        self.assertIn("settings", res["model_note"])
+        self.assertIn("claude-opus-9-9[1m]", seen[-1])
+        pinned = dispatch.dispatch_turn(
+            agent="claude", prompt_text="x", executable="claude", runner=runner,
+            model_resolver=resolver, default_model_reader=lambda cwd: "claude-opus-5-5",
+        )
+        self.assertNotIn("--model", seen[-1])
+        self.assertEqual(pinned["model"], "")
+
+    def test_claude_default_model_lookup_order(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            home, project = root / "home", root / "proj"
+            (home / ".claude").mkdir(parents=True)
+            (project / ".claude").mkdir(parents=True)
+            (home / ".claude" / "settings.json").write_text(json.dumps({"model": "opus[1m]"}), encoding="utf-8")
+            self.assertEqual(models.claude_default_model(str(project), home=home, env={}), "opus[1m]")
+            (project / ".claude" / "settings.json").write_text(json.dumps({"model": "sonnet"}), encoding="utf-8")
+            self.assertEqual(models.claude_default_model(str(project), home=home, env={}), "sonnet")
+            self.assertEqual(models.claude_default_model(str(project), home=home, env={"ANTHROPIC_MODEL": "fable"}), "fable")
 
 
 def _fake_jwt(claims: dict) -> str:

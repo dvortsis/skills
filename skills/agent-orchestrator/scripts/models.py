@@ -8,6 +8,7 @@ failure to read a model list, pass through unchanged.
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -159,6 +160,24 @@ def resolve_model(
     if not resolved:
         return requested, f"No {agent} model family '{family}' found; passed '{requested}' through."
     return resolved + suffix, f"'{requested}' resolved to the newest {family} model, {resolved}{suffix}."
+
+
+def claude_default_model(cwd: str = "", home: Path | None = None, env: dict[str, str] | None = None) -> str:
+    """The model a Claude Code turn in `cwd` uses when no --model is given, per env and settings files."""
+    env = os.environ if env is None else env
+    if env.get("ANTHROPIC_MODEL", "").strip():
+        return env["ANTHROPIC_MODEL"].strip()
+    project = Path(cwd or os.getcwd()) / ".claude"
+    home = home or Path.home()
+    for path in (project / "settings.local.json", project / "settings.json", home / ".claude" / "settings.json"):
+        try:
+            data = json.loads(path.read_text(encoding="utf-8-sig"))
+        except (OSError, ValueError):
+            continue
+        value = data.get("model") if isinstance(data, dict) else None
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+    return ""
 
 
 def list_for_agent(agent: str) -> list[dict[str, Any]]:
