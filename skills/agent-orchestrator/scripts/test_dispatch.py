@@ -12,6 +12,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import codex_switch  # noqa: E402
 import dispatch  # noqa: E402
+import models  # noqa: E402
 
 
 class TestBuildCommand(unittest.TestCase):
@@ -102,9 +103,9 @@ class TestBuildCommand(unittest.TestCase):
         )
         self.assertEqual((res["ok"], res["error_kind"], res["session_id"]), (False, "empty_reply", "c1"))
 
-    def test_claude_readonly_refuses_haiku_alias(self) -> None:
+    def test_claude_readonly_refuses_unresolved_haiku_alias(self) -> None:
         res = dispatch.dispatch_turn(
-            agent="claude", prompt_text="x", model="haiku", executable="claude",
+            agent="claude", prompt_text="x", model="haiku", executable="claude", exact_model=True,
             runner=lambda *a, **kw: self.fail("the turn must not run"),
         )
         self.assertFalse(res["ok"])
@@ -240,6 +241,99 @@ class TestDispatchEndToEnd(unittest.TestCase):
             self.assertEqual(res["session_id"], "cl-777")
             self.assertEqual(res["reply"], "Mock review complete")
             self.assertEqual(out_file.read_text(encoding="utf-8"), "Mock review complete")
+
+
+def _write_catalog(folder: Path, fetched_at: int, models_list: list, alias_targets: dict | None = None) -> None:
+    config = {"id": "cc", "models": models_list}
+    if alias_targets is not None:
+        config["provider_alias_targets"] = alias_targets
+    (folder / f"user-{fetched_at}-cc.json").write_text(
+        json.dumps({"version": 2, "fetchedAt": fetched_at, "catalog": {"surface": "cc", "config": config}}),
+        encoding="utf-8",
+    )
+
+
+def _cm(model_id: str, family: str, **extra) -> dict:
+    return {"id": model_id, "name": model_id, "runtime": {"family": family}, **extra}
+
+
+class TestModelResolution(unittest.TestCase):
+    def test_parse_model_id(self) -> None:
+        self.assertEqual(models.parse_model_id("claude-opus-5-6"), ("opus", (5, 6), ""))
+        self.assertEqual(models.parse_model_id("claude-haiku-4-5-20251001"), ("haiku", (4, 5), ""))
+        self.assertEqual(models.parse_model_id("gpt-6.3-astra"), ("astra", (6, 3), ""))
+        self.assertEqual(models.parse_model_id("gemini-4-neon-high"), ("neon", (4,), "high"))
+        self.assertEqual(models.parse_model_id("claude-opus-5-5-low"), ("opus", (5, 5), "low"))
+
+    def test_claude_family_uses_catalog_alias_target(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            _write_catalog(folder, 1, [_cm("claude-opus-5-5", "opus")], {"opus": {"default": "claude-opus-5-5"}})
+            _write_catalog(folder, 2, [_cm("claude-opus-5-6", "opus")], {"opus": {"default": "claude-opus-5-6"}})
+            self.assertEqual(models.resolve_model("claude", "opus", catalog_dir=folder)[0], "claude-opus-5-6")
+            self.assertEqual(models.resolve_model("claude", "Opus[1m]", catalog_dir=folder)[0], "claude-opus-5-6[1m]")
+
+    def test_claude_family_falls_back_to_highest_live_version(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            _write_catalog(folder, 1, [
+                _cm("claude-sonnet-5-5", "sonnet"),
+                _cm("claude-sonnet-5-7", "sonnet", disabled=True),
+                _cm("claude-sonnet-5-6", "sonnet"),
+                _cm("claude-sonnet-5", "sonnet"),
+            ])
+            resolved, note = models.resolve_model("claude", "sonnet", catalog_dir=folder)
+            self.assertEqual(resolved, "claude-sonnet-5-6")
+            self.assertIn("claude-sonnet-5-6", note)
+
+    def test_full_ids_and_unknown_names_pass_through(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            _write_catalog(folder, 1, [_cm("claude-opus-5-6", "opus")], {"opus": {"default": "claude-opus-5-6"}})
+            self.assertEqual(models.resolve_model("claude", "claude-opus-5-5", catalog_dir=folder), ("claude-opus-5-5", ""))
+            self.assertEqual(models.resolve_model("claude", "mystery", catalog_dir=folder)[0], "mystery")
+            empty = Path(tmp) / "none"
+            self.assertEqual(models.resolve_model("claude", "opus", catalog_dir=empty)[0], "opus")
+
+    def test_codex_and_agy_families(self) -> None:
+        codex_list = [{"id": i, "family": models.parse_model_id(i)[0]} for i in ("gpt-6.2-astra", "gpt-6.3-astra", "gpt-6-sol")]
+        self.assertEqual(models.resolve_model("codex", "astra", lister=lambda a: codex_list)[0], "gpt-6.3-astra")
+        self.assertEqual(models.resolve_model("codex", "o3", lister=lambda a: codex_list)[0], "o3")
+        agy_list = models.agy_models(
+            "Fetching available models...\n"
+            "gemini-3-neon-high\tOld\ngemini-4-neon-medium\tM\ngemini-4-neon-high\tH\nclaude-opus-5-5-low\tL\n"
+        )
+        self.assertEqual(models.resolve_model("agy", "neon", lister=lambda a: agy_list)[0], "gemini-4-neon-high")
+        self.assertEqual(models.resolve_model("agy", "neon", effort="medium", lister=lambda a: agy_list)[0], "gemini-4-neon-medium")
+        self.assertEqual(models.resolve_model("agy", "opus", lister=lambda a: agy_list)[0], "claude-opus-5-5-low")
+        self.assertEqual(models.resolve_model("agy", "neon-xhigh", lister=lambda a: agy_list)[0], "neon-xhigh")
+
+    def test_lookup_failure_never_blocks(self) -> None:
+        def boom(agent: str) -> list:
+            raise RuntimeError("offline")
+        resolved, note = models.resolve_model("codex", "astra", lister=boom)
+        self.assertEqual(resolved, "astra")
+        self.assertIn("offline", note)
+
+    def test_dispatch_turn_reports_resolution(self) -> None:
+        seen: list[list[str]] = []
+
+        def runner(cmd, **kw):
+            seen.append(cmd)
+            return subprocess.CompletedProcess(cmd, 0, json.dumps({"session_id": "s", "result": "ok"}), "")
+
+        res = dispatch.dispatch_turn(
+            agent="claude", prompt_text="x", model="haiku", executable="claude", runner=runner,
+            model_resolver=lambda agent, model, effort="": ("claude-haiku-9-9", "resolved"),
+        )
+        self.assertTrue(res["ok"])
+        self.assertEqual((res["model"], res["model_requested"], res["model_note"]), ("claude-haiku-9-9", "haiku", "resolved"))
+        self.assertIn("claude-haiku-9-9", seen[0])
+        pinned = dispatch.dispatch_turn(
+            agent="claude", prompt_text="x", model="sonnet", executable="claude", runner=runner, exact_model=True,
+            model_resolver=lambda *a, **kw: self.fail("exact_model must skip resolution"),
+        )
+        self.assertEqual(pinned["model"], "sonnet")
 
 
 def _fake_jwt(claims: dict) -> str:

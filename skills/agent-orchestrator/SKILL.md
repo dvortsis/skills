@@ -14,7 +14,9 @@ Before launching workers, extract from the user's request:
 2. **Orchestration behavior:** exact workflow requested (e.g., collaborative planning over N rounds, multi-round debate until consensus, parallel independent council, builder + reviewer loop, sharded implementation, or custom rules).
 3. **Model & effort per agent:** exact `--model` (and optional `--effort`: `low`, `medium`, `high`, `xhigh`, `max`) requested for each role.
    - Omit `--model` only when the user leaves it unspecified (uses that CLI's default).
-   - **Never silently substitute or downgrade a requested model.** If a CLI rejects a model ID, stop and report the exact error (run `--list-models agy` if needed for Antigravity).
+   - **Always use the newest model in the requested family.** When the user names a family ("Opus", "Sonnet", "Fable", "Haiku", "Astra", "Neon"), pass the bare family name, such as `--model opus`, not a versioned ID from memory. `dispatch.py` resolves it each turn to the newest model that CLI lists, so a new release (for example Opus 5.6) is used as soon as it ships. The result reports `model_requested` and the `model` that ran.
+   - Pass a full versioned ID, or add `--exact-model`, only when the user asks for that exact version. Full IDs are never changed.
+   - **Never silently substitute or downgrade a requested model.** If a CLI rejects a model ID, stop and report the exact error. Run `--list-models <agent>` to see each family's newest model.
 4. **Permission mode:** default to `readonly` for planning, reviews, and debates; use `write` (or `auto` if requested) only when the worker is explicitly asked to edit files or run mutating commands.
 
 If target agent(s), orchestration behavior, or a requested model is missing or ambiguous, ask the user before spawning workers. Collaborative planning has its own defaults (see its guide), so ask there only when the objective is unclear.
@@ -26,7 +28,7 @@ Always invoke headless agents through `scripts/dispatch.py` located alongside th
 ### Probe Installed CLIs & Models
 ```powershell
 python ~/.agents/skills/agent-orchestrator/scripts/dispatch.py --check
-python ~/.agents/skills/agent-orchestrator/scripts/dispatch.py --list-models agy
+python ~/.agents/skills/agent-orchestrator/scripts/dispatch.py --list-models claude   # or codex, agy: models + newest per family
 python ~/.agents/skills/agent-orchestrator/scripts/dispatch.py --codex-status   # Codex Switch profiles + usage
 ```
 
@@ -35,7 +37,7 @@ python ~/.agents/skills/agent-orchestrator/scripts/dispatch.py --codex-status   
 python ~/.agents/skills/agent-orchestrator/scripts/dispatch.py `
   --agent codex `
   --mode readonly `
-  --model "<model-if-specified>" `
+  --model "<family-or-exact-id-if-specified>" `
   --effort high `
   --cwd "<repo-or-workdir>" `
   --prompt-file "<path/to/prompt.txt>" `

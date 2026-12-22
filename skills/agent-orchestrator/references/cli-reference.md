@@ -17,6 +17,7 @@ Verified against installed versions: `codex-cli 0.171.0`, `claude 2.1.311`, `agy
   codex exec resume <thread_id> -c sandbox_mode="<read-only|workspace-write>" [-m <model>] [-c model_reasoning_effort=<level>] --json -o <reply.md> -
   ```
   - `codex exec resume` does not accept `-s` or `-C` (run subprocess with `cwd=<dir>`). It also does not keep the session's sandbox: without `sandbox_mode` it uses the config default, which can write in trusted projects. `dispatch.py` sets it on every resume.
+- **Models:** `codex debug models` prints JSON. Entries with `"visibility": "list"` are selectable. Slugs read `gpt-<version>-<family>` (for example `gpt-6.3-astra`).
 - **Dangerous bypass (only when explicitly requested):** `--dangerously-bypass-approvals-and-sandbox`.
 
 ## 2. Claude Code (`claude`)
@@ -31,8 +32,9 @@ Verified against installed versions: `codex-cli 0.171.0`, `claude 2.1.311`, `agy
   ```text
   claude -p --resume <session_id> --output-format json --permission-mode <plan|acceptEdits|auto> [--model <model>] [--effort <level>]
   ```
-- **Haiku in plan mode:** `--permission-mode plan` with the alias `--model haiku` runs on Sonnet without saying so. The full ID (`claude-haiku-5-5`) is honored, as are the `sonnet` and `opus` aliases. `dispatch.py` refuses the `haiku` alias for `readonly` turns and asks for the full ID.
-- **Model selection:** Pass `--model <alias-or-id>` (e.g., `sonnet`, `opus`, or full model ID).
+- **Model catalog:** Claude Code caches a server-fetched catalog in `~/.claude/cache/model-catalog/*-cc.json`. `catalog.config.provider_alias_targets.<family>.default` names the newest model for each alias, and `catalog.config.models[]` lists each model's `id` and `runtime.family`. The catalog updates before the CLI's built-in aliases. On 2.1.311 the `opus` alias still ran `claude-opus-5-5` after Opus 5.6 shipped, while `--model claude-opus-5-6` ran 5.6 (with an `unrecognized_model` warning on stderr).
+- **Model selection:** `dispatch.py` resolves a family name (`opus`, `sonnet`, `haiku`, `fable`, with an optional `[1m]` suffix) to the full ID from the catalog, and passes full IDs through.
+- **Haiku in plan mode:** `--permission-mode plan` with the alias `--model haiku` runs on Sonnet without saying so. The full ID is honored, as are the `sonnet` and `opus` aliases. Resolution turns `haiku` into its full ID. If the catalog is missing, or `--exact-model` is set, `dispatch.py` refuses the bare `haiku` alias for `readonly` turns.
 - **Dangerous bypass (only when explicitly requested):** `--dangerously-skip-permissions`.
 
 ## 3. Antigravity (`agy`)
@@ -41,6 +43,7 @@ Verified against installed versions: `codex-cli 0.171.0`, `claude 2.1.311`, `agy
   ```text
   agy models
   ```
+  IDs carry an effort tier (`gemini-4-neon-high`, `claude-opus-5-5-low`). Resolving a family keeps a requested tier (`neon-medium`). Without one, it picks the `--effort` tier, then `high`. Agy lists third-party models on its own schedule, so its newest Opus can trail Claude Code's.
 - **Start:**
   ```text
   agy --output-format json --mode <plan|accept-edits|auto> [--sandbox] [--model <model>] [--effort <level>]

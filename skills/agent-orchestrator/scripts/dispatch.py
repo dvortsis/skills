@@ -15,6 +15,7 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import codex_switch  # noqa: E402
+import models as model_catalog  # noqa: E402
 
 SUPPORTED_AGENTS = ("codex", "claude", "agy")
 SUPPORTED_MODES = ("readonly", "write", "auto")
@@ -97,8 +98,8 @@ def build_command(
         if mode == "readonly" and model.strip().lower() == "haiku":
             # Plan mode silently runs this alias on Sonnet; the full model ID is honored.
             raise ValueError(
-                "Claude Code runs the 'haiku' alias on Sonnet in readonly (plan) mode. "
-                "Pass the full model ID instead, e.g. claude-haiku-5-5."
+                "Claude Code runs the 'haiku' alias on Sonnet in readonly (plan) mode, and the alias could not be "
+                "resolved from the model catalog. Pass the full model ID instead (see --list-models claude)."
             )
         perm_map = {"readonly": "plan", "write": "acceptEdits", "auto": "auto"}
         cmd = [
@@ -272,35 +273,24 @@ def check_clis() -> dict[str, Any]:
 
 
 def list_models(agent: str) -> dict[str, Any]:
-    """List available models when supported by the target CLI."""
+    """List the models a CLI offers, with the newest model in each family."""
     if agent not in SUPPORTED_AGENTS:
         return {"ok": False, "agent": agent, "error": f"Unsupported agent: {agent}"}
-    exe = shutil.which(agent)
-    if not exe:
+    if agent != "claude" and not shutil.which(agent):
         return {"ok": False, "agent": agent, "error": f"{agent} executable not found on PATH"}
-    if agent == "agy":
-        proc = subprocess.run(
-            [exe, "models"],
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=20,
-        )
-        models: list[dict[str, str]] = []
-        for line in (proc.stdout or "").splitlines():
-            trimmed = line.strip()
-            if not trimmed or trimmed.lower().startswith("fetching "):
-                continue
-            parts = trimmed.split("\t", 1)
-            models.append({"id": parts[0].strip(), "label": parts[1].strip() if len(parts) > 1 else parts[0].strip()})
-        return {"ok": proc.returncode == 0, "agent": agent, "models": models, "stderr": (proc.stderr or "").strip()}
-    return {
-        "ok": True,
+    try:
+        models = model_catalog.list_for_agent(agent)
+    except Exception as exc:  # noqa: BLE001
+        return {"ok": False, "agent": agent, "error": f"Could not read the {agent} model list: {exc}"}
+    result: dict[str, Any] = {
+        "ok": bool(models),
         "agent": agent,
-        "models": [],
-        "note": f"{agent} accepts model IDs/aliases directly via --model without a static list subcommand.",
+        "newest_by_family": model_catalog.newest_by_family(models),
+        "models": models,
     }
+    if not models:
+        result["error"] = f"No {agent} model list found; pass full model IDs."
+    return result
 
 
 def dispatch_turn(
@@ -317,9 +307,19 @@ def dispatch_turn(
     allow_dangerous: bool = False,
     runner=subprocess.run,
     executable: str = "",
+    exact_model: bool = False,
+    model_resolver=model_catalog.resolve_model,
 ) -> dict[str, Any]:
-    """Execute one headless turn for the selected agent and return structured metadata."""
+    """Execute one headless turn for the selected agent and return structured metadata.
+
+    A bare family name (opus, sonnet, astra, neon, ...) runs on the newest model in that family unless
+    exact_model is set; a full model ID is passed through as given.
+    """
     exe = executable or resolve_executable(agent)
+    model_requested = model
+    model_note = ""
+    if model and not exact_model:
+        model, model_note = model_resolver(agent, model, effort=effort)
     work_dir = cwd or os.getcwd()
     temp_out_path = ""
     codex_out_path = out_file
@@ -373,6 +373,7 @@ def dispatch_turn(
             "agent": agent,
             "session_id": session_id,
             "model": model,
+            "model_requested": model_requested,
             "effort": effort,
             "mode": mode,
             "exit_code": proc.returncode,
@@ -389,6 +390,8 @@ def dispatch_turn(
             payload["error"] = f"{agent} finished without an answer (a denied tool can cause this). Resume and ask again."
         elif not ok and not reply_text:
             payload["error"] = stderr_tail or f"{agent} exited with code {proc.returncode}"
+        if model_note:
+            payload["model_note"] = model_note
         return payload
     except subprocess.TimeoutExpired:
         return {
@@ -530,7 +533,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--list-models", choices=SUPPORTED_AGENTS, help="List models for an agent")
     parser.add_argument("--agent", choices=SUPPORTED_AGENTS, help="Target agent CLI")
     parser.add_argument("--mode", choices=SUPPORTED_MODES, default="readonly", help="Execution permissions mode")
-    parser.add_argument("--model", default="", help="Optional model ID/alias")
+    parser.add_argument("--model", default="", help="Model family (newest is used) or full model ID")
+    parser.add_argument("--exact-model", action="store_true", help="Pass --model as given, without resolving a family")
     parser.add_argument("--effort", choices=SUPPORTED_EFFORTS, default="", help="Optional reasoning effort")
     parser.add_argument("--cwd", default="", help="Working directory for the worker")
     parser.add_argument("--resume", default="", help="Previous session/conversation ID to resume")
@@ -581,6 +585,7 @@ def main(argv: list[str] | None = None) -> int:
         out_file=args.out,
         timeout=args.timeout,
         allow_dangerous=args.allow_dangerous,
+        exact_model=args.exact_model,
     )
     if args.auto_switch and args.agent == "codex":
         switcher = codex_switch.CodexSwitch()
