@@ -1,6 +1,6 @@
 # Headless CLI Reference
 
-Verified against installed versions: `codex-cli 0.171.0`, `claude 2.1.311`, `agy 1.6.0`.
+Verified against installed versions: `codex-cli 0.171.0`, `claude 2.1.354`, `agy 1.6.0`.
 
 ## 1. Codex (`codex`)
 
@@ -32,7 +32,7 @@ Verified against installed versions: `codex-cli 0.171.0`, `claude 2.1.311`, `agy
   ```text
   claude -p --resume <session_id> --output-format json --permission-mode <plan|acceptEdits|auto> [--model <model>] [--effort <level>]
   ```
-- **Model catalog:** Claude Code caches a server-fetched catalog in `~/.claude/cache/model-catalog/*-cc.json`. `catalog.config.provider_alias_targets.<family>.default` names the newest model for each alias, and `catalog.config.models[]` lists each model's `id` and `runtime.family`. The catalog updates before the CLI's built-in aliases. On 2.1.311 the `opus` alias still ran `claude-opus-5-5` after Opus 5.6 shipped, while `--model claude-opus-5-6` ran 5.6 (with an `unrecognized_model` warning on stderr).
+- **Model catalog:** Claude Code caches a server-fetched catalog in `~/.claude/cache/model-catalog/*-cc.json`. `catalog.config.provider_alias_targets.<family>.default` names the newest model for each alias, and `catalog.config.models[]` lists each model's `id` and `runtime.family`. The catalog updates before the CLI's built-in aliases. On 2.1.311 the `opus` alias still ran `claude-opus-5-5` after Opus 5.6 shipped, while `--model claude-opus-5-6` ran 5.6 (with an `unrecognized_model` warning on stderr). 2.1.354 maps `opus` to 5.6. Resolving from the catalog covers the gap until the CLI is updated.
 - **Model selection:** `dispatch.py` resolves a family name (`opus`, `sonnet`, `haiku`, `fable`, with an optional `[1m]` suffix) to the full ID from the catalog, and passes full IDs through.
 - **Haiku in plan mode:** `--permission-mode plan` with the alias `--model haiku` runs on Sonnet without saying so. The full ID is honored, as are the `sonnet` and `opus` aliases. Resolution turns `haiku` into its full ID. If the catalog is missing, or `--exact-model` is set, `dispatch.py` refuses the bare `haiku` alias for `readonly` turns.
 - **Dangerous bypass (only when explicitly requested):** `--dangerously-skip-permissions`.
