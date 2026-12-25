@@ -4,11 +4,12 @@ A collection of Agent Skills for AI coding assistants and agents.
 
 - [Cross-Agent Orchestrator](./skills/agent-orchestrator/SKILL.md) runs Codex, Claude Code and Antigravity as headless workers for tasks, reviews, debates and multi-round collaborative planning.
 - [Comprehensive Application Audit](./skills/comprehensive-application-audit/SKILL.md) reviews an application across 58 areas and produces an evidence-backed report and remediation roadmap.
+- [Semantic Versioning](./skills/semantic-versioning/SKILL.md) manages SemVer 2.0.0, Conventional Commits, automated releases, build provenance, SLSA/OIDC/Sigstore supply-chain security, OCI traceability, and safe commit-history audits.
 
 ## Skill Collections
 
 - [**UI Design Skills**](./ui-design-skills/README.md): 15 canonical subject-specific Agent Skills (plus 10 on-demand `references/*.md` files) for building, polishing, and reviewing modern application interfaces, dashboards, and explanatory visuals. Start with `application-interface-design` for application UI work or `design-review` for QA. `material-design-3-ui` remains the specialist for Material Design 3 projects.
-- [**Documentation Skills**](./documentation-skills/README.md): 5 Agent Skills that build slide decks, Word/PDF documents, training, forms, e-learning and GitHub setup guides in the brand of the project they run in, each behind a lint gate.
+- [**Documentation Skills**](./documentation-skills/README.md): 5 Agent Skills that build slide decks, Word/PDF documents, training, forms, e-learning, and complexity-adaptive GitHub Markdown documentation in the brand of the project they run in, each behind a lint gate.
 
 ## Validate pending changes
 

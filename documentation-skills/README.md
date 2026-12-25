@@ -12,7 +12,7 @@ Five Agent Skills that write documentation, decks, training and communication ma
 | `document-builder` | Word and PDF documents: user guides (lean or textbook), technical references, SOPs, manuals, reports, policies, one-page sheets | `lint_doc.py`: structure, contents, bookmarks, embedded fonts, accessibility |
 | `material-composer` | Entry point for any material: plans the format and routes it to a renderer; builds fillable PDF forms, HTML e-learning (SCORM 1.2) and Excel trackers itself | `lint_material.py` plus the renderer's gate |
 | `training-material-designer` | Training: video scripts with captions, quick starts, job aids, facilitator guides, knowledge checks; designs training decks and pages | `lint_training.py` |
-| `github-docs` | Textbook-style setup and user guides as GitHub Markdown in `docs/` for moderately technical users (task finder, chapters with objectives, procedures with results, safe-by-default choices, settings reference, glossary, index) | `lint_docs.py`: format, voice, safe choices, commands, secrets, links |
+| `github-docs` | Complexity-adaptive GitHub Markdown documentation (`simple` README, `standard` topic pages, `comprehensive` docs hub, or opt-in textbook `user-guide`), grounded in project facts with real screenshots captured or reused whenever available | `lint_docs.py`: profile structure, voice, safe choices, commands, secrets, links, screenshot evidence |
 
 ## Branding comes from the project
 

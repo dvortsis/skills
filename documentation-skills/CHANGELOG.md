@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.0.0 — 2026-12-25 (`github-docs`)
+
+- Redesigned `github-docs` (v2.0.0) into complexity-adaptive GitHub Markdown documentation (`simple`, `standard`, `comprehensive`, and opt-in `user-guide` only when explicitly requested).
+- Real screenshots first (`references/screenshots.md`), tier capture targets (`--ui`, `SCREENSHOT_PREFER`, `SCREENSHOT_COUNT`), and `SHOTLIST.md` `Blocker` column support.
+- Added shared secret classifier/masker (`mdlib.py`), `TEXTBOOK_LEAK`, `ROOT_LINKS`, `SUBDIR_UNPROCESSED` (`--exclude`), `--allow-existing`, `sync --profile`, and `metadata.version` fallback in `tools/gen_preflight.py`.
+
 ## Project-branded release
 
 - Removed all branding of the organization the package was first written for: logos, the PowerPoint master, palette, display font, house terminology, internal tool names and footers.

@@ -87,19 +87,35 @@ def skill_files(skill_dir, include_preflight=False):
 
 
 def frontmatter(skill_dir):
-    """name and version from the SKILL.md YAML frontmatter (simple key: value lines)."""
+    """name and version from the SKILL.md YAML frontmatter (top-level version or metadata.version)."""
     path = os.path.join(skill_dir, "SKILL.md")
     with open(path, encoding="utf-8-sig") as fh:
         lines = fh.read().splitlines()
     if not lines or lines[0].strip() != "---":
         raise SystemExit("ERROR %s: no frontmatter" % path)
     meta = {}
+    nested_version = None
+    in_metadata = False
     for line in lines[1:]:
         if line.strip() == "---":
             break
-        if ":" in line and not line.startswith((" ", "\t")):
+        if not line.strip():
+            continue
+        if not line.startswith((" ", "\t")):
+            in_metadata = False
+            if ":" in line:
+                k, v = line.split(":", 1)
+                key = k.strip()
+                if key == "metadata" and not v.strip():
+                    in_metadata = True
+                else:
+                    meta[key] = v.strip().strip("'\"")
+        elif in_metadata and ":" in line:
             k, v = line.split(":", 1)
-            meta[k.strip()] = v.strip().strip("'\"")
+            if k.strip() == "version":
+                nested_version = v.strip().strip("'\"")
+    if not meta.get("version") and nested_version:
+        meta["version"] = nested_version
     for k in ("name", "version"):
         if not meta.get(k):
             raise SystemExit("ERROR %s: frontmatter has no %s" % (path, k))

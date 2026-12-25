@@ -68,6 +68,8 @@ class SyncTest(unittest.TestCase):
             roots = [project / app / "skills" for app in (".agents", ".claude")]
             self.assertEqual({p.name for p in roots[0].iterdir()}, {p.name for p in roots[1].iterdir()})
             self.assertTrue((roots[0] / "github-docs/scripts/preflight.py").is_file())
+            self.assertTrue((roots[0] / "semantic-versioning/SKILL.md").is_file())
+            self.assertTrue((roots[1] / "semantic-versioning/SKILL.md").is_file())
             self.assertTrue((roots[0] / "application-interface-design/references/workflows-and-patterns.md").is_file())
             self.assertTrue((roots[1] / "application-interface-design/references/workflows-and-patterns.md").is_file())
             self.assertTrue((roots[0] / "data-visualization-design/references/tremor-implementation.md").is_file())
@@ -172,7 +174,7 @@ class SyncTest(unittest.TestCase):
             for line in sums1.read_text(encoding="utf-8").splitlines():
                 digest, fname = line.split("  ", 1)
                 entries.append((digest, fname))
-            self.assertEqual(len(entries), 23)
+            self.assertEqual(len(entries), 24)
             self.assertIn(f"{EXCLUDED}.zip", {fname for _, fname in entries})
 
             for digest, fname in entries:
