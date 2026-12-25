@@ -124,14 +124,14 @@ jobs:
             exit 0
           fi
           git switch -c skills-sync/main
-          git -c user.name=skills-sync -c user.email=skills-sync@users.noreply.github.com commit -m "Sync skills from $GITHUB_SHA"
+          git -c user.name=skills-sync -c user.email=skills-sync@users.noreply.github.com commit -m "chore(skills): sync skills from ${GITHUB_SHA:0:7}"
           git push --force origin skills-sync/main
-          body="$(printf 'Source: %s\n\n- `.agents/skills` serves Codex Cloud and Antigravity Cloud.\n- `.claude/skills` serves Claude Code Cloud.\n' "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/commit/$GITHUB_SHA")"
+          body="$(printf 'Source: %s\n\nLarge PR: Automated skill sync from dvortsis/skills.\n\n- `.agents/skills` serves Codex Cloud and Antigravity Cloud.\n- `.claude/skills` serves Claude Code Cloud.\n' "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/commit/$GITHUB_SHA")"
           if [[ -n "$existing_pr" ]]; then
-            gh pr edit "$existing_pr" --repo "$TARGET" --title "Update shared skills" --body "$body"
+            gh pr edit "$existing_pr" --repo "$TARGET" --title "chore(skills): update shared skills" --body "$body"
             pr_num="$existing_pr"
           else
-            pr_url="$(gh pr create --repo "$TARGET" --base "$default_branch" --head skills-sync/main --title "Update shared skills" --body "$body")"
+            pr_url="$(gh pr create --repo "$TARGET" --base "$default_branch" --head skills-sync/main --title "chore(skills): update shared skills" --body "$body")"
             pr_num="${pr_url##*/}"
           fi
           if [[ "$AUTO_MERGE" != "false" ]]; then
@@ -139,6 +139,10 @@ jobs:
               echo "Merged $TARGET#$pr_num or enabled auto-merge."
             elif gh pr merge "$pr_num" --repo "$TARGET" --squash --delete-branch; then
               echo "Merged $TARGET#$pr_num."
+            elif gh pr merge "$pr_num" --repo "$TARGET" --merge --delete-branch --auto; then
+              echo "Merged $TARGET#$pr_num or enabled auto-merge (merge commit)."
+            elif gh pr merge "$pr_num" --repo "$TARGET" --merge --delete-branch; then
+              echo "Merged $TARGET#$pr_num (merge commit)."
             else
               echo "::warning::Could not merge $TARGET#$pr_num automatically. Required reviews or checks may be pending. The pull request remains open for review."
               exit 0
