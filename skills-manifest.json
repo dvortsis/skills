@@ -58,6 +58,9 @@
     "split-to-prs",
     "write-agentmemory-skill"
   ],
+  "cloudExclude": [
+    "agent-orchestrator"
+  ],
   "collections": [
     "skills",
     "documentation-skills/skills",

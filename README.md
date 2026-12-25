@@ -68,7 +68,35 @@ Exports include only tracked skill files. Each `.skill-sync.json` records SHA-25
 
 ### Automatic project pull requests
 
-GitHub Actions validates pull requests and pushes to main. To enable distribution, set the Skills repository Actions variable `SKILL_TARGETS` to a JSON array such as `["owner/project"]`. Add a `SKILL_SYNC_TOKEN` Actions secret scoped to the selected repos with Contents and Pull requests read/write access. Leave the variable unset to disable distribution. Run **Validate and distribute skills** manually or push to main. Review and merge the generated pull requests in each target.
+GitHub Actions validates pull requests and pushes to main. It can also propose skill updates in the projects you choose. One export serves three cloud environments:
+
+| Project folder | Used by |
+|---|---|
+| `.agents/skills` | Codex Cloud and Antigravity Cloud |
+| `.claude/skills` | Claude Code Cloud |
+
+Configure distribution with an authenticated GitHub CLI:
+
+```bash
+python scripts/configure-cloud-sync.py --list
+python scripts/configure-cloud-sync.py --set-targets owner/project owner/another-project
+gh secret set SKILL_SYNC_TOKEN --repo dvortsis/skills
+python scripts/configure-cloud-sync.py --trigger
+```
+
+- `--list` shows the targets, the auto-merge setting, whether the token exists and recent workflow runs. It never reads the token value.
+- `--set-targets` checks each repository, then replaces the `SKILL_TARGETS` Actions variable. Delete the variable to disable distribution.
+- `--auto-merge true` or `--auto-merge false` sets the `SKILL_AUTO_MERGE` Actions variable.
+- `--trigger` runs **Validate and distribute skills**. Pushes to main also run it.
+- `--repo OWNER/REPO` selects a different source repository.
+
+`SKILL_SYNC_TOKEN` is a fine-grained personal access token scoped to the target repositories, with **Contents** and **Pull requests** set to read and write.
+
+Each target has one rolling pull request from the `skills-sync/main` branch. Later syncs replace the branch contents and reuse the open pull request, or close it when the target is already up to date. Avoid adding your own commits to this branch.
+
+By default, the workflow squash-merges each pull request or enables auto-merge. If neither is possible, the pull request stays open for review. To review every update yourself, set `SKILL_AUTO_MERGE=false` with `--auto-merge false`. A pull request that already has auto-merge enabled keeps it until you turn it off there.
+
+The `cloudExclude` list in [skills-manifest.json](skills-manifest.json) names Git-managed skills to leave out of project exports, such as `agent-orchestrator`. Excluded skills remain in local links and `.zip` archives. If a project already has an intact exported copy, the next export backs it up and removes it. An edited or unmanaged copy stops the export.
 
 Run `python scripts/test-sync.py` to exercise installation, repeat exports, edit detection and backups in a temporary project.
 

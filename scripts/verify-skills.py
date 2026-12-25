@@ -323,6 +323,24 @@ def _validate_skill_entries(
         seen_skills[skill_name] = (source, files)
 
 
+def _validate_cloud_exclude(skills) -> None:
+    """Check the optional list of Git-managed skills withheld from project exports."""
+    if "cloudExclude" not in CONFIG:
+        return
+    names = CONFIG["cloudExclude"]
+    if not isinstance(names, list):
+        raise ValueError("cloudExclude in skills-manifest.json must be a list of skill names")
+    seen = set()
+    for name in names:
+        if not isinstance(name, str) or not NAME.fullmatch(name):
+            raise ValueError(f"Invalid cloudExclude skill name in skills-manifest.json: {name!r}")
+        if name in seen:
+            raise ValueError(f"Duplicate cloudExclude skill name in skills-manifest.json: {name}")
+        if name not in skills:
+            raise ValueError(f"Unknown cloudExclude skill in skills-manifest.json: {name}")
+        seen.add(name)
+
+
 def catalog(working_tree: bool = False):
     result = {}
     paths = CONFIG["collections"]
@@ -350,6 +368,7 @@ def catalog(working_tree: bool = False):
                     raise ValueError(f"Unsupported Git mode {mode}: {rel_str}")
                 rel_paths.append(rel_str)
             _validate_skill_entries(collection, rel_paths, result, local_only, ROOT)
+        _validate_cloud_exclude(result)
         return result, []
 
     # Read-only working-tree candidate enumeration (never permitted for export/distribution).
@@ -375,6 +394,7 @@ def catalog(working_tree: bool = False):
         untracked_all.extend(untracked_col)
         combined = sorted(set(tracked_existing) | set(untracked_col))
         _validate_skill_entries(collection, combined, result, local_only, ROOT)
+    _validate_cloud_exclude(result)
     return result, sorted(set(untracked_all))
 
 
@@ -409,13 +429,33 @@ def fingerprint(folder):
     return hashes
 
 
+def _managed_fingerprint(dest):
+    """Return the hashes of an intact managed copy, or None when dest does not exist."""
+    if dest.resolve() != dest or linked(dest):
+        raise ValueError(f"Refusing redirected destination: {dest}")
+    if not dest.exists():
+        return None
+    marker = dest / MARKER
+    actual = fingerprint(dest)
+    try:
+        recorded = json.loads(marker.read_text(encoding="utf-8")) if marker.is_file() else None
+    except (UnicodeError, json.JSONDecodeError) as exc:
+        raise ValueError(f"Unmanaged or edited skill: {dest}") from exc
+    if recorded != actual:
+        raise ValueError(f"Unmanaged or edited skill: {dest}")
+    return actual
+
+
 def export(skills, project):
     project = project.resolve(strict=True)
     if not project.is_dir():
         raise ValueError(f"Expected project directory: {project}")
+    excluded = CONFIG.get("cloudExclude", [])
+    exported = {name: entry for name, entry in skills.items() if name not in excluded}
     changes = []
+    removals = []
     with tempfile.TemporaryDirectory(prefix="skills-") as tmp:
-        for name, (source, files) in skills.items():
+        for name, (source, files) in exported.items():
             staged = Path(tmp) / name
             for rel in files:
                 (staged / rel).parent.mkdir(parents=True, exist_ok=True)
@@ -427,29 +467,48 @@ def export(skills, project):
             (staged / MARKER).write_bytes((json.dumps(expected, indent=2) + "\n").encode("utf-8"))
             for base in (".agents", ".claude"):
                 dest = project / base / "skills" / name
-                if dest.resolve() != dest or linked(dest):
-                    raise ValueError(f"Refusing redirected destination: {dest}")
-                if dest.exists():
-                    marker = dest / MARKER
-                    actual = fingerprint(dest)
-                    try:
-                        recorded = json.loads(marker.read_text(encoding="utf-8")) if marker.is_file() else None
-                    except (UnicodeError, json.JSONDecodeError) as exc:
-                        raise ValueError(f"Unmanaged or edited skill: invalid marker {marker}") from exc
-                    if recorded != actual:
-                        raise ValueError(f"Unmanaged or edited skill: {dest}")
-                    if expected == actual:
-                        continue
-                changes.append((staged, dest, expected))
+                if _managed_fingerprint(dest) != expected:
+                    changes.append((staged, dest, expected))
+        for name in excluded:
+            for base in (".agents", ".claude"):
+                dest = project / base / "skills" / name
+                if _managed_fingerprint(dest) is not None:
+                    removals.append(dest)
         # Check every destination before replacing any. Keep old copies outside discovery.
         backup = project.parent / ".skill-sync-backups" / uuid.uuid4().hex
         if backup.resolve() != backup:
             raise ValueError(f"Redirected backup path: {backup}")
         completed: list[str] = []
         backed_up = False
+
+        def back_up(dest, previous):
+            nonlocal backed_up
+            previous.parent.mkdir(parents=True, exist_ok=True)
+            dest.rename(previous)
+            if not backed_up:
+                backed_up = True
+                print(f"Backup directory created: {backup}", flush=True)
+
+        def partial_failure(dest, previous, exc, restored=False):
+            backup_note = (
+                f"Prior copies were backed up to {backup}."
+                if backed_up
+                else "No prior copies were backed up (first-time installation or failure before backup)."
+            )
+            if restored:
+                backup_note += " The failed destination's previous copy was restored."
+            elif previous.exists():
+                backup_note += f" The previous copy for this destination remains at {previous}."
+            completed_note = ", ".join(completed) if completed else "none"
+            return RuntimeError(
+                f"Partial export failure at {dest}: {exc}. "
+                f"Completed destinations ({len(completed)}): {completed_note}. "
+                f"{backup_note} "
+                "Inspect completed destinations and any backups. Fix the cause and rerun --project to skip intact copies."
+            )
+
         for staged, dest, expected in changes:
             previous = backup / dest.relative_to(project)
-            had_previous = False
             restored = False
             try:
                 dest.parent.mkdir(parents=True, exist_ok=True)
@@ -459,40 +518,29 @@ def export(skills, project):
                     if fingerprint(incoming) != expected:
                         raise ValueError(f"Copy verification failed: {dest}")
                     if dest.exists():
-                        previous.parent.mkdir(parents=True, exist_ok=True)
-                        dest.rename(previous)
-                        had_previous = True
-                        if not backed_up:
-                            backed_up = True
-                            print(f"Backup directory created: {backup}", flush=True)
+                        back_up(dest, previous)
                     try:
                         incoming.rename(dest)
                         completed.append(dest.relative_to(project).as_posix())
                     except OSError:
-                        if had_previous and previous.exists():
+                        if previous.exists():
                             previous.rename(dest)
                             restored = True
                         raise
             except (OSError, ValueError) as exc:
-                backup_note = (
-                    f"Prior copies were backed up to {backup}."
-                    if backed_up
-                    else "No prior copies were backed up (first-time installation or failure before backup)."
-                )
-                if restored:
-                    backup_note += " The failed destination's previous copy was restored."
-                elif had_previous and previous.exists():
-                    backup_note += f" The previous copy for this destination remains at {previous}."
-                completed_note = ", ".join(completed) if completed else "none"
-                raise RuntimeError(
-                    f"Partial export failure at {dest}: {exc}. "
-                    f"Completed destinations ({len(completed)}): {completed_note}. "
-                    f"{backup_note} "
-                    "Inspect completed destinations and any backups. Fix the cause and rerun --project to skip intact copies."
-                ) from exc
+                raise partial_failure(dest, previous, exc, restored) from exc
+        for dest in removals:
+            previous = backup / dest.relative_to(project)
+            try:
+                back_up(dest, previous)
+                completed.append(dest.relative_to(project).as_posix())
+            except OSError as exc:
+                raise partial_failure(dest, previous, exc) from exc
         if backed_up:
             print(f"Previous versions saved to {backup}")
-        print(f"Updated {len(changes)} of {2 * len(skills)} project skill folders.")
+        print(f"Updated {len(changes)} of {2 * len(exported)} project skill folders.")
+        if removals:
+            print(f"Removed {len(removals)} excluded project skill folders.")
 
 
 def _parse_checksums(path: Path) -> set[str]:

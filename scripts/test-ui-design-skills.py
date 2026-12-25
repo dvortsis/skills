@@ -320,6 +320,8 @@ class ValidatorAndExportTests(unittest.TestCase):
         self.addCleanup(lambda: self.assertEqual(before, real_snapshot(), "Real repository changed"))
         skills, _ = self.mod.catalog(working_tree=True)
         cfg = json.loads((ROOT / "skills-manifest.json").read_text(encoding="utf-8"))
+        cloud_exclude = cfg.get("cloudExclude", [])
+        exported_skills = {k: v for k, v in skills.items() if k not in cloud_exclude}
 
         with tempfile.TemporaryDirectory() as tmp:
             temp_src = Path(tmp) / "src"
@@ -343,16 +345,18 @@ class ValidatorAndExportTests(unittest.TestCase):
             fixture_verify = temp_src / "scripts" / "verify-skills.py"
             subprocess.run([sys.executable, str(fixture_verify)], check=True, stdout=subprocess.DEVNULL)
             out1 = subprocess.check_output([sys.executable, str(fixture_verify), "--project", str(temp_dest)], text=True)
-            self.assertIn(f"Updated {2 * len(skills)} of {2 * len(skills)}", out1)
+            self.assertIn(f"Updated {2 * len(exported_skills)} of {2 * len(exported_skills)}", out1)
 
             agents_dir = temp_dest / ".agents" / "skills"
             claude_dir = temp_dest / ".claude" / "skills"
             self.assertEqual({p.name for p in agents_dir.iterdir()}, {p.name for p in claude_dir.iterdir()})
-            self.assertEqual(len(list(agents_dir.iterdir())), len(skills))
+            self.assertEqual(len(list(agents_dir.iterdir())), len(exported_skills))
 
+            self.assertIn("agent-orchestrator", skills)
             for provider in (agents_dir, claude_dir):
-                self.assertEqual({p.name for p in provider.iterdir()}, set(skills))
-                for name, (source, files) in skills.items():
+                self.assertFalse((provider / "agent-orchestrator").exists())
+                self.assertEqual({p.name for p in provider.iterdir()}, set(exported_skills))
+                for name, (source, files) in exported_skills.items():
                     for rel in files:
                         self.assertEqual((provider / name / rel).read_bytes(), (source / rel).read_bytes(),
                                          f"Export differs from candidate: {provider / name / rel}")
@@ -376,6 +380,73 @@ class ValidatorAndExportTests(unittest.TestCase):
             self.assertIn("Unmanaged or edited", conflict.stderr)
 
         self.assertEqual(len(cfg["collections"]), 3)
+
+    def test_cloud_exclude_validation(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp).resolve() / "repo"
+            skill = repo / "skills" / "alpha"
+            skill.mkdir(parents=True)
+            (skill / "SKILL.md").write_bytes(b"---\nname: alpha\ndescription: Alpha skill.\n---\n")
+            init_temp_repo(repo)
+            snapshot_fixture(repo)
+            base = {"providers": [], "localOnly": ["local-skill"], "collections": ["skills"]}
+            bad_cases = [
+                ("unknown skill", ["missing-skill"], "Unknown cloudExclude"),
+                ("local-only skill", ["local-skill"], "Unknown cloudExclude"),
+                ("duplicate", ["alpha", "alpha"], "Duplicate cloudExclude"),
+                ("invalid name", ["Bad_Name"], "Invalid cloudExclude"),
+                ("non-string item", [["alpha"]], "Invalid cloudExclude"),
+                ("string", "alpha", "must be a list"),
+                ("null", None, "must be a list"),
+            ]
+            for working_tree in (False, True):
+                for config in (base, {**base, "cloudExclude": []}, {**base, "cloudExclude": ["alpha"]}):
+                    with mock.patch.multiple(self.mod, ROOT=repo, CONFIG=config):
+                        self.assertEqual(set(self.mod.catalog(working_tree=working_tree)[0]), {"alpha"})
+                for label, value, message in bad_cases:
+                    with self.subTest(case=label, working_tree=working_tree), \
+                            mock.patch.multiple(self.mod, ROOT=repo, CONFIG={**base, "cloudExclude": value}), \
+                            self.assertRaisesRegex(ValueError, message):
+                        self.mod.catalog(working_tree=working_tree)
+
+    def test_excluded_removal_failure_and_redirect(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            source = root / "src" / "alpha"
+            source.mkdir(parents=True)
+            (source / "SKILL.md").write_bytes(b"alpha\n")
+            skills = {"alpha": (source, [Path("SKILL.md")])}
+            project = root / "project"
+            project.mkdir()
+            self.mod.export(skills, project)
+            claude_copy = project / ".claude" / "skills" / "alpha"
+
+            with mock.patch.dict(self.mod.CONFIG, {"cloudExclude": ["alpha"]}):
+                linked = self.mod.linked
+                with mock.patch.object(self.mod, "linked", lambda p: p == claude_copy or linked(p)):
+                    with self.assertRaisesRegex(ValueError, "Refusing redirected destination"):
+                        self.mod.export(skills, project)
+                self.assertTrue((project / ".agents" / "skills" / "alpha").is_dir())
+
+                rename = Path.rename
+
+                def failing_rename(self_path, target):
+                    if self_path == claude_copy:
+                        raise OSError("simulated removal failure")
+                    return rename(self_path, target)
+
+                with mock.patch.object(Path, "rename", failing_rename):
+                    with self.assertRaises(RuntimeError) as error:
+                        self.mod.export(skills, project)
+                message = str(error.exception)
+                self.assertIn(f"Partial export failure at {claude_copy}", message)
+                self.assertIn("Completed destinations (1): .agents/skills/alpha", message)
+                self.assertIn("Prior copies were backed up to", message)
+                self.assertEqual((claude_copy / "SKILL.md").read_bytes(), b"alpha\n")
+
+                # Rerunning finishes the interrupted removal.
+                self.mod.export(skills, project)
+                self.assertFalse(claude_copy.exists())
 
     def test_partial_failure_reporting_upgrade_and_first_install(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -655,6 +726,8 @@ class UiDesignPackageContractTests(unittest.TestCase):
             VERIFY_SCRIPT,
             Path(__file__),
             ROOT / "scripts" / "test-sync.py",
+            ROOT / "scripts" / "configure-cloud-sync.py",
+            ROOT / "skills-manifest.json",
             ROOT / ".github" / "workflows" / "sync-skills.yml",
             ROOT / "README.md",
             UI_ROOT / "README.md",

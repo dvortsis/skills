@@ -104,18 +104,43 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.SKILL_SYNC_TOKEN }}
           TARGET: ${{ matrix.target }}
+          AUTO_MERGE: ${{ vars.SKILL_AUTO_MERGE || 'true' }}
         run: |
           set -euo pipefail
           [[ "$TARGET" =~ ^[a-zA-Z0-9][a-zA-Z0-9-]*/[a-zA-Z0-9_.-]+$ ]]
           project="$RUNNER_TEMP/project"
           gh auth setup-git
-          gh repo clone "$TARGET" "$project" -- --depth=1
+          default_branch="$(gh repo view "$TARGET" --json defaultBranchRef --jq '.defaultBranchRef.name')"
+          gh repo clone "$TARGET" "$project" -- --depth=1 --branch "$default_branch"
           bash scripts/sync-skills.sh "$project" --offline
           cd "$project"
-          git add -- .agents/skills .claude/skills
-          git diff --cached --quiet && exit 0
-          branch="skills-sync/$GITHUB_SHA"
-          git switch -c "$branch"
+          git add -A -- .agents/skills .claude/skills
+          # --head matches by branch name only, so skip pull requests from forks.
+          existing_pr="$(gh pr list --repo "$TARGET" --head skills-sync/main --state open --json number,isCrossRepository --jq '[.[] | select(.isCrossRepository | not)][0].number // empty')"
+          if git diff --cached --quiet; then
+            if [[ -n "$existing_pr" ]]; then
+              gh pr close "$existing_pr" --repo "$TARGET" --comment "Target is already up to date with $GITHUB_SHA." --delete-branch
+            fi
+            exit 0
+          fi
+          git switch -c skills-sync/main
           git -c user.name=skills-sync -c user.email=skills-sync@users.noreply.github.com commit -m "Sync skills from $GITHUB_SHA"
-          git push origin "$branch"
-          gh pr create --repo "$TARGET" --head "$branch" --title "Update shared skills" --body "Source: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/commit/$GITHUB_SHA"
+          git push --force origin skills-sync/main
+          body="$(printf 'Source: %s\n\n- `.agents/skills` serves Codex Cloud and Antigravity Cloud.\n- `.claude/skills` serves Claude Code Cloud.\n' "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/commit/$GITHUB_SHA")"
+          if [[ -n "$existing_pr" ]]; then
+            gh pr edit "$existing_pr" --repo "$TARGET" --title "Update shared skills" --body "$body"
+            pr_num="$existing_pr"
+          else
+            pr_url="$(gh pr create --repo "$TARGET" --base "$default_branch" --head skills-sync/main --title "Update shared skills" --body "$body")"
+            pr_num="${pr_url##*/}"
+          fi
+          if [[ "$AUTO_MERGE" != "false" ]]; then
+            if gh pr merge "$pr_num" --repo "$TARGET" --squash --delete-branch --auto; then
+              echo "Merged $TARGET#$pr_num or enabled auto-merge."
+            elif gh pr merge "$pr_num" --repo "$TARGET" --squash --delete-branch; then
+              echo "Merged $TARGET#$pr_num."
+            else
+              echo "::warning::Could not merge $TARGET#$pr_num automatically. Required reviews or checks may be pending. The pull request remains open for review."
+              exit 0
+            fi
+          fi
