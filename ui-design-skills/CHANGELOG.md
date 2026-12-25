@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Removed the `designing-application-interfaces` and `designing-tremor-charts` redirects. `MIGRATION.md` lists their replacements.
+
 ## v2.0.0 — Strategy Reconciliation & Execution Hardening
 
 *(Adopted package release version reconciling the 4-round validation audit; historical unversioned entries remain preserved below.)*

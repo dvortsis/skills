@@ -1,22 +1,22 @@
-# Migration History & Compatibility Redirects
+# Migration History
 
 ## v2.0.0 — Strategy Reconciliation & Execution Hardening
 
 This release reconciles precedence, narrows legacy trigger descriptions, consolidates deep domain guidance into 10 on-demand `references/*.md` files, and adds stdlib validation and contract tests while retaining all **15 canonical skill identities**.
 
-### Root-level legacy compatibility redirects
+### Retired root-level skills
 
-The two superseded broad skills under root `skills/` remain temporarily as **narrow-trigger compatibility redirects** (explicit legacy name only, zero competing defaults, graceful fallback if replacements are uninstalled) to avoid breaking existing links or invocations:
+The two superseded broad skills under root `skills/` were first turned into redirects and have now been removed. Use their replacements:
 
 | Legacy skill | Status | Canonical replacements |
 |---|---|---|
-| `skills/designing-application-interfaces` | Compatibility redirect | `application-interface-design`, plus the 7 foundation skills (`layout-spacing`, `layout-grids`, `responsive-layout`, `typography-ui`, `component-geometry`, `iconography-ui`, `motion-ui`), optional `minimalist-visual-style`, and `design-review` |
-| `skills/designing-tremor-charts` | Compatibility redirect | `analytics-chart-selection` (chart choice & craft), `dashboard-storytelling` (narrative & interactions), `data-visualization-design` (Tremor implementation), and `analytics-validation` (reconciliation & testing) |
+| `skills/designing-application-interfaces` | Removed | `application-interface-design`, plus the 7 foundation skills (`layout-spacing`, `layout-grids`, `responsive-layout`, `typography-ui`, `component-geometry`, `iconography-ui`, `motion-ui`), optional `minimalist-visual-style`, and `design-review` |
+| `skills/designing-tremor-charts` | Removed | `analytics-chart-selection` (chart choice & craft), `dashboard-storytelling` (narrative & interactions), `data-visualization-design` (Tremor implementation), and `analytics-validation` (reconciliation & testing) |
 | `skills/material-design-3-ui` | Active specialist | Retained for Material Design 3 projects with an explicit interoperability contract |
 
-All 7 analytical safeguards from `designing-tremor-charts` (qualified magnitude zero baseline, unequal reporting periods, polarity awareness, sequential/categorical/diverging CVD-safe scales, accessible summaries & exact-value equivalents, contextual error recovery, and stable series identity) were migrated into `analytics-chart-selection` and its reference before conversion to a redirect.
+All 7 analytical safeguards from `designing-tremor-charts` (qualified magnitude zero baseline, unequal reporting periods, polarity awareness, sequential/categorical/diverging CVD-safe scales, accessible summaries & exact-value equivalents, contextual error recovery, and stable series identity) were migrated into `analytics-chart-selection` and its reference before it was retired.
 
-To retire a redirect later, remove it from `skills/` and manually clean up obsolete links/exports across connected apps (see root `README.md`).
+Installs and exports do not delete retired skills. Remove leftover links and copies of these two in connected apps and projects by hand (see root `README.md`).
 
 ### Key behavior & contract changes in v2.0.0
 

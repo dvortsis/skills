@@ -7,7 +7,7 @@ A collection of Agent Skills for AI coding assistants and agents.
 
 ## Skill Collections
 
-- [**UI Design Skills**](./ui-design-skills/README.md): 15 canonical subject-specific Agent Skills (plus 10 on-demand `references/*.md` files) for building, polishing, and reviewing modern application interfaces, dashboards, and explanatory visuals. Start with `application-interface-design` for application UI work or `design-review` for QA. Legacy root skills `designing-application-interfaces` and `designing-tremor-charts` are narrow compatibility redirects; `material-design-3-ui` remains the specialist for Material Design 3 projects.
+- [**UI Design Skills**](./ui-design-skills/README.md): 15 canonical subject-specific Agent Skills (plus 10 on-demand `references/*.md` files) for building, polishing, and reviewing modern application interfaces, dashboards, and explanatory visuals. Start with `application-interface-design` for application UI work or `design-review` for QA. `material-design-3-ui` remains the specialist for Material Design 3 projects.
 - [**Documentation Skills**](./documentation-skills/README.md): 5 Agent Skills that build slide decks, Word/PDF documents, training, forms, e-learning and GitHub setup guides in the brand of the project they run in, each behind a lint gate.
 
 ## Validate pending changes

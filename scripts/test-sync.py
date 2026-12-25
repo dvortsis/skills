@@ -172,7 +172,7 @@ class SyncTest(unittest.TestCase):
             for line in sums1.read_text(encoding="utf-8").splitlines():
                 digest, fname = line.split("  ", 1)
                 entries.append((digest, fname))
-            self.assertEqual(len(entries), 25)
+            self.assertEqual(len(entries), 23)
             self.assertIn(f"{EXCLUDED}.zip", {fname for _, fname in entries})
 
             for digest, fname in entries:

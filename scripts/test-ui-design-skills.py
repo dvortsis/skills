@@ -55,7 +55,7 @@ EXPECTED_REFERENCES = sorted([
     "infographic-design/references/antv-implementation.md",
 ])
 
-LEGACY_REDIRECTS = [
+RETIRED_SKILLS = [
     "designing-application-interfaces",
     "designing-tremor-charts",
 ]
@@ -155,7 +155,7 @@ class ValidatorAndExportTests(unittest.TestCase):
                 self.assertEqual(result.returncode, 2)
                 self.assertIn("--working-tree", result.stderr)
 
-    def test_current_25_skill_headers_accepted(self):
+    def test_current_23_skill_headers_accepted(self):
         cfg = json.loads((ROOT / "skills-manifest.json").read_text(encoding="utf-8"))
         count = 0
         for col in cfg["collections"]:
@@ -165,7 +165,7 @@ class ValidatorAndExportTests(unittest.TestCase):
                 self.assertEqual(parsed["name"], skill_md.parent.name)
                 self.assertTrue(parsed["description"].strip())
                 count += 1
-        self.assertGreaterEqual(count, 25)
+        self.assertGreaterEqual(count, 23)
 
     def test_front_matter_negative_fixtures(self):
         bad_cases = [
@@ -578,11 +578,12 @@ class UiDesignPackageContractTests(unittest.TestCase):
     def _skill_text(self, name: str) -> str:
         return (UI_SKILLS / name / "SKILL.md").read_text(encoding="utf-8")
 
-    def test_inventory_and_legacy_presence(self):
+    def test_inventory_and_retired_skills_absent(self):
         actual = sorted(p.name for p in UI_SKILLS.iterdir() if p.is_dir())
         self.assertEqual(actual, EXPECTED_UI_SKILLS)
-        for name in LEGACY_REDIRECTS + ["material-design-3-ui"]:
-            self.assertTrue((ROOT / "skills" / name / "SKILL.md").is_file(), f"Missing root skill: {name}")
+        self.assertTrue((ROOT / "skills" / "material-design-3-ui" / "SKILL.md").is_file())
+        for name in RETIRED_SKILLS:
+            self.assertFalse((ROOT / "skills" / name).exists(), f"Retired skill is back: {name}")
 
     def test_ui_front_matter_uses_quoted_scalars(self):
         for name in EXPECTED_UI_SKILLS:
@@ -685,13 +686,6 @@ class UiDesignPackageContractTests(unittest.TestCase):
         info = self._skill_text("infographic-design")
         self.assertIn("analytics-validation", info)
 
-        # Legacy redirects contain zero competing defaults.
-        for legacy in LEGACY_REDIRECTS:
-            ltext = (ROOT / "skills" / legacy / "SKILL.md").read_text(encoding="utf-8")
-            self.assertIn("Legacy compatibility redirect", ltext)
-            for forbidden in ["rounded-2xl", "Use the project's typeface", "tabular numerals", "base-100"]:
-                self.assertNotIn(forbidden, ltext, f"Legacy redirect {legacy} still contains competing default: {forbidden}")
-
         # Material Design 3 interoperability.
         m3 = (ROOT / "skills" / "material-design-3-ui" / "SKILL.md").read_text(encoding="utf-8")
         self.assertIn("Interoperability with `ui-design-skills`", m3)
@@ -733,8 +727,6 @@ class UiDesignPackageContractTests(unittest.TestCase):
             UI_ROOT / "README.md",
             UI_ROOT / "MIGRATION.md",
             UI_ROOT / "CHANGELOG.md",
-            ROOT / "skills" / "designing-application-interfaces" / "SKILL.md",
-            ROOT / "skills" / "designing-tremor-charts" / "SKILL.md",
             ROOT / "skills" / "material-design-3-ui" / "SKILL.md",
         ]
         check_files.extend(UI_SKILLS.rglob("*.md"))
