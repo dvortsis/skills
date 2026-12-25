@@ -9,11 +9,13 @@ import argparse
 from datetime import date
 import hashlib
 import json
+import os
 import re
 import shutil
 import subprocess
 import tempfile
 import uuid
+import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -493,11 +495,139 @@ def export(skills, project):
         print(f"Updated {len(changes)} of {2 * len(skills)} project skill folders.")
 
 
+def _parse_checksums(path: Path) -> set[str]:
+    """Return previously managed single-filename .zip entries from SHA256SUMS.txt."""
+    if not path.exists() and not linked(path):
+        return set()
+    if linked(path) or not path.is_file():
+        raise ValueError(f"Unsupported checksums file: {path}")
+    managed: set[str] = set()
+    for line in path.read_bytes().decode("utf-8").splitlines():
+        if not line.strip():
+            continue
+        parts = line.split("  ", 1)
+        if len(parts) != 2:
+            continue
+        digest, filename = parts
+        if (
+            len(digest) == 64
+            and all(ch in "0123456789abcdef" for ch in digest)
+            and filename.endswith(".zip")
+            and "/" not in filename
+            and "\\" not in filename
+            and filename not in (".", "..")
+        ):
+            managed.add(filename)
+    return managed
+
+
+def export_zips(skills, out_dir: Path) -> None:
+    if out_dir.exists() or linked(out_dir):
+        if linked(out_dir):
+            raise ValueError(f"Refusing redirected output directory: {out_dir}")
+    out_dir.mkdir(parents=True, exist_ok=True)
+    if linked(out_dir):
+        raise ValueError(f"Refusing redirected output directory: {out_dir}")
+    resolved = out_dir.resolve(strict=True)
+    if not resolved.is_dir():
+        raise ValueError(f"Expected output directory: {resolved}")
+
+    git_modes: dict[str, str] = {}
+    for collection in CONFIG["collections"]:
+        for mode, rel_str in _parse_ls_files_stage(git("ls-files", "-s", "-z", "--", collection)):
+            git_modes[rel_str] = mode
+
+    checksums_path = resolved / "SHA256SUMS.txt"
+    previous_zips = _parse_checksums(checksums_path)
+    current_zips: set[str] = set()
+    checksum_lines: list[str] = []
+
+    for name in sorted(skills):
+        source, files = skills[name]
+        zip_name = f"{name}.zip"
+        current_zips.add(zip_name)
+        target = resolved / zip_name
+        if linked(target) or (target.exists() and not target.is_file()):
+            raise ValueError(f"Unsupported existing archive target: {target}")
+
+        sorted_files = sorted(files, key=lambda p: p.as_posix())
+        expected_members = [f"{name}/{rel.as_posix()}" for rel in sorted_files]
+        tmp_path: Path | None = None
+        try:
+            with tempfile.NamedTemporaryFile(
+                dir=resolved,
+                prefix=f".{name}-",
+                suffix=".zip.tmp",
+                delete=False,
+            ) as tmp_file:
+                tmp_path = Path(tmp_file.name)
+            with zipfile.ZipFile(tmp_path, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as zf:
+                for rel in sorted_files:
+                    full_path = source / rel
+                    repo_rel = full_path.relative_to(ROOT).as_posix()
+                    git_mode = git_modes.get(repo_rel, "100644")
+                    perm = 0o755 if git_mode == "100755" else 0o644
+                    info = zipfile.ZipInfo(
+                        filename=f"{name}/{rel.as_posix()}",
+                        date_time=(2020, 1, 1, 0, 0, 0),
+                    )
+                    info.compress_type = zipfile.ZIP_DEFLATED
+                    info.create_system = 3
+                    info.external_attr = (0o100000 | perm) << 16
+                    zf.writestr(info, full_path.read_bytes(), compresslevel=9)
+
+            with zipfile.ZipFile(tmp_path, "r") as zf:
+                corrupt = zf.testzip()
+                if corrupt is not None:
+                    raise ValueError(f"Archive integrity check failed for {zip_name}: {corrupt}")
+                if zf.namelist() != expected_members:
+                    raise ValueError(f"Archive member mismatch for {zip_name}")
+
+            digest = hashlib.sha256(tmp_path.read_bytes()).hexdigest()
+            os.replace(tmp_path, target)
+            tmp_path = None
+            checksum_lines.append(f"{digest}  {zip_name}\n")
+        finally:
+            if tmp_path is not None and tmp_path.exists():
+                tmp_path.unlink(missing_ok=True)
+
+    for stale_name in sorted(previous_zips - current_zips):
+        stale = resolved / stale_name
+        if stale.exists() and not linked(stale) and stale.is_file():
+            stale.unlink()
+
+    checksums_tmp: Path | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            dir=resolved,
+            prefix=".SHA256SUMS-",
+            suffix=".tmp",
+            delete=False,
+        ) as tmp_file:
+            checksums_tmp = Path(tmp_file.name)
+            tmp_file.write("".join(checksum_lines).encode("utf-8"))
+        os.replace(checksums_tmp, checksums_path)
+        checksums_tmp = None
+    finally:
+        if checksums_tmp is not None and checksums_tmp.exists():
+            checksums_tmp.unlink(missing_ok=True)
+
+    print(f"Packaged {len(skills)} skill archives into {resolved}")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--verify-links", type=Path, metavar="PROFILE")
     mode.add_argument("--project", type=Path)
+    mode.add_argument(
+        "--zip",
+        nargs="?",
+        const=ROOT / "dist",
+        type=Path,
+        metavar="DIR",
+        help="Package each validated Git skill as <name>.zip in DIR (default: dist/).",
+    )
     mode.add_argument("--list", action="store_true")
     mode.add_argument(
         "--working-tree",
@@ -516,6 +646,8 @@ def main():
         print(json.dumps({name: str(source) for name, (source, _) in skills.items()}))
     elif args.project:
         export(skills, args.project)
+    elif args.zip is not None:
+        export_zips(skills, args.zip)
     elif args.verify_links:
         verify_links(skills, args.verify_links)
     else:

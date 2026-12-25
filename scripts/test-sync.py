@@ -6,6 +6,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 
 SCRIPT = Path(__file__).with_name("verify-skills.py")
@@ -97,6 +98,49 @@ class SyncTest(unittest.TestCase):
             self.assertEqual(first.read_bytes(), original)
             backup = next((project.parent / ".skill-sync-backups").glob("*/.agents/skills/github-docs/SKILL.md"))
             self.assertEqual(backup.read_bytes(), b"previous release")
+
+    def test_zip_packaging(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out1 = Path(tmp) / "out1"
+            out2 = Path(tmp) / "out2"
+            subprocess.run([sys.executable, "-I", "-B", SCRIPT, "--zip", out1], check=True)
+            subprocess.run([sys.executable, "-I", "-B", SCRIPT, "--zip", out2], check=True)
+
+            sums1 = out1 / "SHA256SUMS.txt"
+            sums2 = out2 / "SHA256SUMS.txt"
+            self.assertEqual(sums1.read_bytes(), sums2.read_bytes())
+
+            entries = []
+            for line in sums1.read_text(encoding="utf-8").splitlines():
+                digest, fname = line.split("  ", 1)
+                entries.append((digest, fname))
+            self.assertEqual(len(entries), 25)
+
+            for digest, fname in entries:
+                skill_name = fname[:-4]
+                p1 = out1 / fname
+                p2 = out2 / fname
+                self.assertEqual(p1.read_bytes(), p2.read_bytes(), f"Non-deterministic zip: {fname}")
+                self.assertEqual(hashlib.sha256(p1.read_bytes()).hexdigest(), digest)
+                with zipfile.ZipFile(p1, "r") as zf:
+                    self.assertIsNone(zf.testzip())
+                    names = zf.namelist()
+                    self.assertTrue(all(n.startswith(f"{skill_name}/") for n in names), fname)
+                    self.assertIn(f"{skill_name}/SKILL.md", names)
+                    self.assertFalse(any(n.endswith(".skill-sync.json") or "/__pycache__/" in n for n in names))
+
+            with zipfile.ZipFile(out1 / "comprehensive-application-audit.zip", "r") as zf:
+                expected = {f"comprehensive-application-audit/{p}" for p in AUDIT["RUNTIME"]}
+                self.assertEqual(set(zf.namelist()), expected)
+
+            # Stale managed zip is removed; unrelated zip is preserved.
+            stale_name = "retired-skill.zip"
+            (out1 / stale_name).write_bytes(b"stale")
+            (out1 / "unrelated.zip").write_bytes(b"keep-me")
+            sums1.write_bytes(sums1.read_bytes() + f"{'0' * 64}  {stale_name}\n".encode("utf-8"))
+            subprocess.run([sys.executable, "-I", "-B", SCRIPT, "--zip", out1], check=True)
+            self.assertFalse((out1 / stale_name).exists())
+            self.assertEqual((out1 / "unrelated.zip").read_bytes(), b"keep-me")
 
 
 if __name__ == "__main__":

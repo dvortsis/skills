@@ -24,6 +24,13 @@ Use **one** installation method per target directory so competing copies do not 
 - **Project export copies:** `python scripts/verify-skills.py --project /path/to/project` (writes tracked files + `.skill-sync.json` markers into `.agents/skills` and `.claude/skills`).
 - **`npx skills` CLI (package-level):** target `./ui-design-skills` from the repository root (or `.` inside `ui-design-skills`) when installing only the UI collection.
 
+### Individual `.zip` archives
+
+Each validated Git skill is packaged deterministically as `<skill-name>.zip` containing a single top-level `<skill-name>/` directory (`<skill-name>/SKILL.md`, ready for Claude.ai / Agent Skills upload):
+
+- **Direct download (rolling release):** every push to `main` updates the rolling [`latest-skills`](https://github.com/dvortsis/skills/releases/latest) GitHub Release. Individual archives are always available at `https://github.com/dvortsis/skills/releases/latest/download/<skill-name>.zip`, alongside `SHA256SUMS.txt`.
+- **Local build:** run `python scripts/verify-skills.py --zip` from a clean checkout of `main` to generate all archives and `SHA256SUMS.txt` under gitignored `dist/` (or pass `--zip /path/to/dir`). `scripts/sync-skills.ps1` refreshes `dist/` automatically on each sync.
+
 On partial export failure, `verify-skills.py` reports completed destinations, the failed destination, and whether prior copies were backed up (printing the backup path immediately upon first backup); inspect partial copies and backups, fix the cause and rerun the same command to skip intact destinations. First-time installations may have no backup. Keep LF line endings on managed text files to avoid raw-byte SHA-256 marker conflicts across Windows (`core.autocrlf`) and Linux checkouts.
 
 Use Git, Python 3.10+ and, on Windows, PowerShell 7. Run these commands from a clean checkout of `main`.

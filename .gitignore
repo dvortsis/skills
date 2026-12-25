@@ -16,3 +16,11 @@ desktop.ini
 __pycache__/
 *.pyc
 
+# Generated individual skill archives
+dist/
+
+# Local-only agent instructions
+AGENTS.md
+CLAUDE.local.md
+GEMINI.md
+

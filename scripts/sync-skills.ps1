@@ -57,6 +57,8 @@ try {
     }
     python "$PSScriptRoot\verify-skills.py" --verify-links $ProfileRoot
     if ($LASTEXITCODE) { throw 'Skill verification failed.' }
+    python "$PSScriptRoot\verify-skills.py" --zip "$repo\dist"
+    if ($LASTEXITCODE) { throw 'Skill zip packaging failed.' }
     "$(Get-Date -Format o) OK $(Invoke-SkillGit rev-parse HEAD)" | Add-Content "$state\sync.log"
 } catch {
     "$(Get-Date -Format o) ERROR $_" | Add-Content "$state\sync.log"

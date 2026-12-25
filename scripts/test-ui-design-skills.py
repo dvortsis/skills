@@ -148,7 +148,7 @@ class ValidatorAndExportTests(unittest.TestCase):
         cls.mod = load_verify_module()
 
     def test_candidate_and_distribution_are_mutually_exclusive(self):
-        for mode in (["--project", "."], ["--list"], ["--verify-links", "."]):
+        for mode in (["--project", "."], ["--list"], ["--verify-links", "."], ["--zip"]):
             with self.subTest(mode=mode):
                 result = subprocess.run([sys.executable, VERIFY_SCRIPT, "--working-tree", *mode],
                                         capture_output=True, text=True)
