@@ -7,80 +7,71 @@ description: "Defines spacing, proximity, whitespace hierarchy, density, and spa
 
 Use space to communicate relationships, hierarchy, rhythm, and focus. This skill owns spacing and whitespace decisions. Grid structure belongs to `layout-grids`; breakpoint behavior belongs to `responsive-layout`.
 
-## Precedence
+## Authority and precedence
 
-Apply these rules in order:
+Apply decisions in this order:
 
-1. Explicit user requirements.
-2. Accessibility, platform behavior, and functional correctness.
-3. A coherent existing product or design system, except where another installed subject skill explicitly owns the decision.
-4. This skill's defaults.
+1. Hard constraints: safety, security, privacy, truthful data, and essential functional correctness.
+2. Explicit user requirements and applicable accessibility obligations; when a requirement conflicts with accessibility, data clarity, or core operability, surface the conflict explicitly and propose an accessible way to meet the user's goal rather than silently violating either.
+3. Task, analytical, and platform requirements necessary to complete the user's goal and preserve meaning.
+4. Established coherent product system or explicitly selected design language within the authorized scope, evaluated per subject (`preserve`, `improve within conventions`, `fill unresolved gap`, or `replace under explicit redesign authority`).
+5. Canonical subject-owner defaults for decisions still unresolved by levels 1–4.
+6. Optional aesthetic refinements consistent with the selected direction.
 
-Color choices belong to the user, product, or project. Do not invent a product palette, accent hue, surface palette, or light/dark theme requirement.
-
+- **Ownership vs. authority:** Subject ownership determines *which skill resolves an unresolved decision*; precedence determines *what existing constraints that decision must respect*.
+- **Explicit style selection:** An explicit user request sets the scope and design direction at level 2; a style skill supplies aesthetic guidance within that authorization.
+- **Color ownership:** No skill imposes a product hue palette or forces light/dark mode. Color choices belong to the user, product, or project.
 
 ## Core principles
 
-- Elements in close proximity are perceived as related.
-- Increasing distance weakens the perceived relationship.
+- Elements in close proximity are perceived as related; increasing distance weakens perceived relationship.
 - Repeated spacing patterns imply equal weight and connection.
-- Use whitespace to form logical groups before adding borders, boxes, or dividers.
-- Whitespace is structural, not leftover space.
-- More surrounding whitespace generally increases visual prominence.
+- Use whitespace to form logical groups **before** adding borders, boxes, or dividers.
+- Whitespace is structural, not leftover space — more surrounding whitespace increases visual prominence.
 - Dense information can be appropriate, but avoid making the entire screen uniformly dense.
-- Use roomy whitespace around focal regions and major transitions, while keeping tightly related controls compact.
+- Keep tightly related controls compact while giving focal regions and major transitions roomy breathing room.
 
-## Default spacing ramp
+## Default spacing ramp (fallback when unresolved by levels 1–4)
 
-When the product does not already define a spacing scale, use this Fluent 2-inspired ramp:
+Fluent 2-inspired `4px` base ramp:
 
 `0, 2, 4, 6, 8, 10, 12, 16, 20, 24, 28, 32, 36, 40, 48, 52, 56`
 
-The base unit is `4px`. The `2px`, `6px`, and `10px` values are supported optical exceptions for fine internal alignment, including icons.
+The `2px`, `6px`, and `10px` values are optical exceptions for fine internal alignment (including icons).
 
-Do not introduce arbitrary values when a supported spacing token can express the same relationship.
+### Compact working role map
 
-## Structural levels
+Prefer this smaller working subset rather than picking arbitrarily across 17 values:
 
-### Component spacing
+| Role | Typical range | Examples |
+|---|---|---|
+| Micro / internal | `4–8px` (optical `2px`/`6px`) | Label to its field, icon to text, inline metadata |
+| Component / group | `12–16px` | Between field groups, card internal rhythm, sibling controls |
+| Region / section | `24–48px` | Major layout sections, page margins, dashboard band separation |
 
-Use smaller values inside a component so its parts read as one unit while remaining distinct.
+Do not introduce arbitrary off-ramp values when a supported token expresses the same relationship.
 
-### Pattern spacing
+For example, try 4px from each label to its field, 12px between fields and 24px before a new section. Put a field error inside its group, closer to the field than to the next label. Use one owner for each gap, typically the parent stack. Check computed distance for doubled margins, wrapper padding and default prose styles before adding a token. In compact mode tighten repeated row padding first, retaining section boundaries and usable hit areas.
 
-Use repeated values across recurring structures to create familiar rhythm.
+## Logical properties and optical adjustment
 
-### Layout spacing
-
-Use larger values to separate regions, direct attention, and establish hierarchy.
-
-### Responsive spacing
-
-Spacing may change when available space changes. Use `responsive-layout` to decide when and why.
-
-## Optical adjustment
-
-Consistency is a tool, not a mechanical goal.
-
-- Prefer visual alignment over blindly repeating the same spacer.
-- Adjust spacing when equal numeric values produce visibly unequal balance.
-- Text and icons may require different offsets because bounding boxes differ.
-- Typography metrics, borders, chart geometry, and optical correction do not have to use spacing-ramp values when another value is functionally correct.
+- Prefer logical CSS spacing properties (`margin-inline`, `padding-inline`, `margin-block`, `padding-block`, `gap`) so layouts mirror cleanly in RTL locales.
+- Prefer visual alignment over blindly repeating the same spacer — text and icons often need different offsets because glyph bounding boxes differ.
+- Typography metrics, borders, chart geometry, and optical corrections do not have to use spacing-ramp values when another value is functionally correct.
 
 ## Density
 
-- Touch-heavy interfaces should generally be roomier than dense productivity or analytics surfaces.
-- Dense data regions may remain compact when scanning efficiency benefits.
-- Use larger whitespace between dense regions so the page still has hierarchy and breathing room.
-- Do not increase whitespace so much that related controls feel disconnected or routine tasks require excessive scrolling.
+- Touch-heavy and reading surfaces should generally be roomier than dense productivity or analytics workspaces.
+- Dense data regions may stay compact when scanning efficiency benefits; separate dense regions with larger whitespace so hierarchy holds.
+- Never increase whitespace so much that related controls feel disconnected or routine tasks require excessive scrolling.
 
 ## Review checklist
 
-Before finishing, verify:
-
+Verify:
 - related elements are closer than unrelated elements;
-- whitespace creates visible grouping and hierarchy;
-- repeated patterns share a consistent rhythm;
+- whitespace creates visible grouping before adding boxes or dividers;
+- repeated patterns follow the compact role map consistently;
 - large gaps express intentional hierarchy rather than decoration;
 - dense regions are locally dense, not globally overwhelming;
+- logical spacing properties support RTL where applicable;
 - one-off values are justified by optical or functional needs.

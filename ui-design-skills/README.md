@@ -2,132 +2,65 @@
 
 Canonical repository/root folder: `ui-design-skills`.
 
-Fifteen portable, subject-specific Agent Skills for building and reviewing modern application interfaces.
+Fifteen portable, subject-specific Agent Skills (plus ten cohesive on-demand `references/*.md` files) for building, modernizing, and reviewing modern, people-centric application interfaces, dashboards, and explanatory visuals.
 
-The package is intentionally split by **decision ownership**. Each design subject has one canonical skill so agents do not receive multiple competing rules for the same decision.
+The package separates **decision ownership** from **precedence authority**: each subject has one canonical owner, while every `SKILL.md` embeds the same compact 6-level Authority Contract so skills stay self-contained even when exported individually (without relying on this README).
 
-## Skills
+## Skills and ownership
 
-| Skill | Owns |
-|---|---|
-| `layout-spacing` | spacing scale, proximity, whitespace hierarchy, density, visual rhythm |
-| `layout-grids` | columns, gutters, margins, regions, alignment, content width, asymmetry |
-| `responsive-layout` | breakpoints, container-aware layout, reposition, resize, reflow, show/hide, re-architect |
-| `typography-ui` | font families, type scale, line-height, measure, tracking, numerals |
-| `component-geometry` | radii, borders, sizing, control geometry, touch targets |
-| `iconography-ui` | icon family, weight, sizing, optical alignment, accessibility |
-| `motion-ui` | duration, easing, entrance behavior, staggered reveals, reduced motion |
-| `application-interface-design` | navigation, forms, tables, dialogs, states, accessibility, Tailwind/daisyUI application UX |
-| `analytics-chart-selection` | analytical intent, chart-type selection, chart critique, axes, labels, legends, tooltips, annotations, formatting |
-| `analytics-validation` | source-data reconciliation, cross-visual consistency, filter/action/parameter/drill validation, expected-vs-actual testing |
-| `infographic-design` | explanatory visual selection, information structures, curated AntV Infographic templates, themes, syntax, responsive and accessible infographic design |
-| `dashboard-storytelling` | dashboard narrative, 50,000-foot hierarchy, filters, parameters, cross-filter/highlight, drill-down, drill-through, navigation |
-| `data-visualization-design` | Tremor implementation/API verification, data plumbing, callbacks, states, accessibility implementation, performance |
-| `minimalist-visual-style` | editorial/minimalist aesthetic direction only |
-| `design-review` | final critique and QA across the installed design skills |
+| Skill | Owns | On-demand reference |
+|---|---|---|
+| `application-interface-design` | Coordinating entry workflow (3 modes), composition hypothesis, navigation, forms/recovery, tables/lists, overlays/focus, universal states, semantic color/surface discipline, accessibility, content integrity, Tailwind/daisyUI adapter | `workflows-and-patterns.md`, `accessibility-and-resilience.md`, `visual-direction-and-components.md`, `tailwind-daisyui.md` |
+| `design-review` | Evidence-based critique & QA across the effective system, independent rendered observation, positive craft questions, verification modes, AI failure-mode catalog | `verification-and-failure-modes.md` |
+| `layout-spacing` | Spacing ramp fallback, compact working role map, proximity, whitespace hierarchy, density, logical spacing properties | — |
+| `layout-grids` | Intrinsic/flow layouts, columns, gutters, margins, 12-col fallback, `minmax(0, 1fr)` / `min-inline-size: 0`, reading order, asymmetry | — |
+| `responsive-layout` | Config-first breakpoint reconciliation, Fluent fallback ranges, `@container` queries, `svh`/`dvh` decision method, adaptation techniques, state continuity | — |
+| `typography-ui` | Font precedence & selection, optical sizing, availability/licensing, fallback metrics, multilingual coverage, scale, line-height, measure, tracking, tabular numerals, wrapping | — |
+| `component-geometry` | Radius fallback (`16/12/8/4px`), concentric corner math, canonical pill rule, borders, control heights, WCAG 2.2 SC 2.5.8 & touch/pointer target bounds | — |
+| `iconography-ui` | Installed icon family check, fallback (`Phosphor Bold/Fill` or `Radix`), consistency, RTL mirroring, optical alignment, accessible names, canonical emoji rule | — |
+| `motion-ui` | Duration/easing fallbacks, immediate content availability, bounded presentation-only stagger, interruption, reduced-motion parity, motion safety | — |
+| `minimalist-visual-style` | Optional editorial-minimalist aesthetic (flat surfaces, quiet chrome, no gradients) when explicitly requested or selected for greenfield | — |
+| `analytics-chart-selection` | Implementation-neutral intent inference, chart-type selection/critique, qualified baselines, CVD-safe encodings, contextual precision, downsampling eligibility, renderer-neutral handoff | `chart-selection-and-craft.md` |
+| `dashboard-storytelling` | Renderer-neutral audience-matched dashboard archetypes (5 types), narrative order, filters/parameters, cross-filter/cross-highlight/highlight-only/drill contracts | `narrative-and-interactions.md` |
+| `data-visualization-design` | Version-aware Tremor implementation (Tremor Raw vs. `@tremor/react` v3), separate filter/highlight/emphasis paths, downsampling preservation, validation hooks | `tremor-implementation.md` |
+| `analytics-validation` | Independent source-data reconciliation, metric contracts, default baseline vs. unrestricted state, per-check outcomes & aggregate summary rule, downsampling & security checks, redacted reporting | `validation-scenarios.md` |
+| `infographic-design` | Library-neutral explanatory visual selection & 8 information structures, accessible equivalents, quantitative claims handoff to `analytics-validation`, optional AntV adapter | `antv-implementation.md` |
 
-## Global precedence
+## Shared 6-level authority contract
 
-1. Explicit user requirements.
-2. Accessibility, platform behavior, business logic, and functional correctness.
-3. A coherent existing product/design system, except where a subject skill intentionally owns the decision.
-4. Subject-specific skill defaults.
-5. `minimalist-visual-style` as an aesthetic layer when requested or when no coherent product language exists.
+1. Hard constraints: safety, security, privacy, truthful data, and essential functional correctness.
+2. Explicit user requirements and applicable accessibility obligations (surface conflicts explicitly and propose accessible ways to meet the goal).
+3. Task, analytical, and platform requirements.
+4. Established coherent product system or explicitly selected design language within scope (evaluated per subject: `preserve`, `improve within conventions`, `fill unresolved gap`, or `replace under explicit redesign authority`).
+5. Canonical subject-owner fallback defaults for decisions unresolved by levels 1–4.
+6. Optional aesthetic refinements consistent with the selected direction.
 
-### Intentional exceptions
+- **Color ownership:** No skill imposes a product hue palette or forces light/dark mode. For truly greenfield projects, `application-interface-design` defines a 5-step initialization sequence (supplied brand tokens → framework/platform defaults → provisional accessible system-derived semantic roles → disclose missing identity if material → bespoke palette only when delegated).
+- **Curated greenfield fallbacks:** Fluent-inspired spacing ramp, `16/12/8/4px` radii, editorial typography candidates with availability checks, restrained `150–250ms` / `300–500ms` motion, `Phosphor Bold/Fill` or `Radix` icons, and `minimalist-visual-style` (no gradients) only when active.
+- **Material Design 3 interoperability:** When Material Design 3 is explicitly requested or established, `material-design-3-ui` owns Material-specific conventions while `ui-design-skills` cooperates on workflows, analytics, and verification.
 
-- **Typography:** `typography-ui` uses the selected editorial/minimalist font direction even when a product already has a different typeface, unless the user explicitly specifies another typeface or language/platform requirements make the preferred faces unsuitable.
-- **Color:** no skill defines a product palette. Colors and theme modes are defined by the user/product/project. daisyUI implementations use the project's semantic tokens.
-- **Gradients:** `minimalist-visual-style` prohibits gradients when that style skill applies.
+## Execution modes and routing
 
-## Recommended combinations
+- **Focused adjustment:** inspect affected context → consult relevant owner → implement → verify affected states/regressions.
+- **Screen or workflow:** 7-step design-first workflow in `application-interface-design`, including a concise **Testable Composition Hypothesis**, **Composition-to-Render Comparison** (independent rendered observation first), and evidence-based completion gate.
+- **Product / multi-screen redesign:** adds cross-screen IA, navigation continuity, shared primitive governance, and multi-screen journeys.
 
-### Application screen
+Consult each relevant owner non-recursively when its decision becomes applicable; revisit an owner when new evidence, changed scope, or an observed defect changes the decision.
 
-```text
-layout-spacing
-layout-grids
-responsive-layout
-typography-ui
-component-geometry
-iconography-ui
-motion-ui
-application-interface-design
-```
+## Three distinct installation paths (do not mix on the same target)
 
-Add `minimalist-visual-style` when that aesthetic is desired.
+Pick **one** method per target directory/skill so competing copies do not drift:
 
-### Analytical chart
-
-Use the relevant foundation skills plus:
-
-```text
-analytics-chart-selection
-data-visualization-design
-```
-
-`analytics-chart-selection` owns the analytical choice and chart craft. `data-visualization-design` owns the Tremor implementation.
-
-### Analytics/dashboard screen
-
-Use the application set plus:
-
-```text
-analytics-chart-selection
-dashboard-storytelling
-data-visualization-design
-analytics-validation
-```
-
-Use `dashboard-storytelling` for the narrative order and interaction model, `analytics-chart-selection` for each visual, `data-visualization-design` for Tremor implementation, and `analytics-validation` to reconcile source values and exercise filters/interactions before sign-off.
-
-
-### Explanatory infographic
-
-Use:
-
-```text
-infographic-design
-layout-spacing
-layout-grids
-responsive-layout
-typography-ui
-component-geometry
-iconography-ui
-```
-
-Add `minimalist-visual-style` when the project uses the minimalist editorial direction.
-
-Use `infographic-design` for processes, sequences, timelines, comparisons, hierarchies, relationships, cycles, feature maps, and other explanatory visuals. Use `analytics-chart-selection` instead when quantitative comparison is the primary task.
-
-### Review/polish
-
-Add:
-
-```text
-design-review
-```
-
-## Install with `npx skills`
-
-The repository layout uses the standard `skills/` directory, so the CLI can discover every skill directly.
-
-From the extracted folder:
+1. **Repository Windows synchronization (global junctions):** run `pwsh -File scripts/install-skills.ps1 -Schedule` and `pwsh -File scripts/sync-skills.ps1` from this repository. Links `~/.agents/skills/<name>` (and provider dirs) directly into this checkout.
+2. **Repository project export (managed copies with `.skill-sync.json`):** run `python scripts/verify-skills.py --project /path/to/project` from a clean checkout. Copies tracked files only (including bundled `references/*.md`) into `.agents/skills` and `.claude/skills`.
+3. **`npx skills` CLI:** target **`./ui-design-skills`** from the repository root, or **`.`** from inside `ui-design-skills/`, and compare discovery against the 15 expected names below before installing:
 
 ```powershell
-npx skills add . --list
-```
+# From repository root:
+npx skills add ./ui-design-skills --list
 
-Install all skills interactively:
-
-```powershell
-npx skills add .
-```
-
-Install all skills globally for Codex, Claude Code, and Antigravity:
-
-```powershell
-npx skills add . `
+# Install all 15 globally:
+npx skills add ./ui-design-skills `
   --skill '*' `
   --agent codex `
   --agent claude-code `
@@ -135,44 +68,49 @@ npx skills add . `
   --global
 ```
 
-Install selected skills only:
+*(Note: verify actual CLI discovery on your installed `npx skills` release; project-local and global installations may coexist depending on provider precedence.)*
 
-```powershell
-npx skills add . `
-  --skill layout-spacing `
-  --skill layout-grids `
-  --skill responsive-layout `
-  --agent codex
-```
+Expected 15 canonical skill names:
+`analytics-chart-selection`, `analytics-validation`, `application-interface-design`, `component-geometry`, `dashboard-storytelling`, `data-visualization-design`, `design-review`, `iconography-ui`, `infographic-design`, `layout-grids`, `layout-spacing`, `minimalist-visual-style`, `motion-ui`, `responsive-layout`, `typography-ui`.
 
-The `skills` CLI is preferable to manually hard-coding agent install paths because supported agent locations can change between CLI releases.
+### Candidate verification and rollout
 
-## Updating from a Git repository
+Run `python scripts/verify-skills.py --working-tree` and `python scripts/test-ui-design-skills.py` from the repository root. The first command reports nonignored untracked candidates. Include them in the reviewed change before distribution. The second runs production verification and export against an isolated source and separate destination. It checks both provider copies byte for byte. The UI package alone excludes root redirects and the Material specialist.
 
-Once this skill pack is stored in GitHub or another supported Git remote, install from that remote rather than a ZIP. Then updates can be checked and applied with:
+Windows junctions expose edits immediately. Prefer an isolated checkout outside active link targets for a multi-file migration. Record the starting revision and preserve existing edits and untracked files. If editing in place, save the affected files first, update dependencies before callers and restore only the affected files from that snapshot if verification fails. A Git revision alone cannot restore pending edits.
 
-```powershell
-npx skills check
-npx skills update
-```
+### Partial-update recovery and line-ending note
+
+- `verify-skills.py --project` preflights every destination before replacing any, prints the backup directory as soon as the first prior copy is backed up, and reports completed vs. failed destinations (including first-time installs with no prior backup) on error. Inspect the reported destinations and any backup beside the project. Resolve the failure and rerun the same command. Intact copies are skipped. For rollback, compare each backup with its corresponding destination and preserve local edits. New installs may have no previous copy.
+- Marker fingerprints use raw-byte SHA-256 hashes. Keep LF line endings on managed text files to avoid false modification conflicts across Windows (`core.autocrlf`) and Linux checkouts.
+
+## Behavioral evaluation scenarios
+
+Structural tests (`python scripts/test-ui-design-skills.py`) verify catalog integrity, front-matter validity, contract sync, reference paths, anti-regression rules, and export safety — they do **not** prove live cross-provider trigger accuracy or rendered visual quality. Use these seven contrasting scenarios for live before-and-after behavioral evaluation (capturing prompt, available skills, project context, loaded references, first delivery, evidence, failures, limitations, and follow-up corrections):
+
+| Scenario | Essential acceptance condition |
+|---|---|
+| **Dense operational workspace** | Urgent work takes priority over decorative summary content |
+| **Existing branded product** | Established typography, geometry, and identity survive an unrelated improvement |
+| **Greenfield application** | Coherent task-specific composition without invented brand requirements |
+| **Linked analytical dashboard** | Base population and selected subset reconcile, including non-additive measures |
+| **Consequential mobile form** | Drafts, focus, recovery, and submission safety survive relevant transitions |
+| **Non-Tremor visualization** | Existing renderer retained with transferable analytical safeguards |
+| **Small isolated adjustment** | No unrelated redesign or excessive execution ceremony |
+
+Use the same inputs on both runs and save the first result before giving corrective feedback. For the linked dashboard, supply 100 eligible rows with 20 conversions and a 30-row segment with 9 conversions. Expect a 20% base and a separate 30% segment rate when highlighting. For the mobile form, change width mid-edit, simulate a lost acknowledgement and check status before retry. For the small adjustment, compare the diff with the requested scope.
 
 ## Source design references
 
-These skills synthesize and reorganize the supplied UI skills and the design decisions made during reconciliation. Layout foundations additionally draw from:
-
-- Microsoft Fluent 2 Layout: https://fluent2.microsoft.design/layout
+- Microsoft Fluent 2 Layout: https://fluent2.microsoft.com/layout
 - Uber Base Dimensions: https://base.uber.com/6d2425e9f/p/598458-dimensions
 - Uber Base Layout Grids: https://base.uber.com/6d2425e9f/p/785d5f-layout-grids
+- W3C WCAG 2.2: https://www.w3.org/TR/WCAG22/
+- W3C WAI-ARIA APG Dialog (Modal): https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal/
 - Tableau Visual Best Practices: https://help.tableau.com/current/blueprint/en-us/bp_visual_best_practices.htm
-- Tableau Choose the Right Chart Type: https://help.tableau.com/current/pro/desktop/en-us/what_chart_example.htm
-- Microsoft Power BI Dashboard Design Tips: https://learn.microsoft.com/en-us/power-bi/create-reports/service-dashboards-design-tips
-- Microsoft Power BI Visual Interactions: https://learn.microsoft.com/en-us/power-bi/create-reports/service-reports-visual-interactions
-- Microsoft Power BI DAX Query View: https://learn.microsoft.com/en-us/power-bi/transform-model/dax-query-view
-- Tableau View Underlying Data: https://help.tableau.com/current/pro/desktop/en-us/inspectdata_viewdata.htm
-- Tremor visualizations: https://www.tremor.so/docs/visualizations
+- Power BI Visual Interactions: https://learn.microsoft.com/en-us/power-bi/create-reports/service-reports-visual-interactions
+- Tremor docs (Raw & current): https://www.tremor.so/docs/visualizations
 - AntV Infographic: https://infographic.antv.vision/
-- AntV Infographic syntax: https://infographic.antv.vision/learn/infographic-syntax
-- AntV Infographic custom templates: https://infographic.antv.vision/learn/custom-template
-- Original design-review provenance from the supplied skill: https://crit.officialjp.com
+- Original design-review provenance: https://crit.officialjp.com
 
-The package does **not** import the color systems of those design systems.
+The package does **not** import the color palettes of those design systems.

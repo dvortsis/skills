@@ -1,82 +1,57 @@
 ---
 name: "typography-ui"
-description: "Defines application typography, font families, type hierarchy, line-height, line length, tracking, numerals, and editorial contrast. Use for UI text, headings, labels, dashboards, landing pages, and typography polish."
+description: "Defines typography decisions: font roles, optical sizing, availability and fallback metrics, type scale, line-height, measure, tracking, numerals, wrapping, and scaling. Use for font systems, type hierarchy, and text-legibility polish."
 ---
 
 # UI Typography
 
-Typography is a primary visual-structure tool. This skill owns font and type-system decisions.
+Typography is a primary visual-structure tool. This skill owns font, optical-sizing, type-scale, and text-legibility decisions.
 
-## Precedence
+## Authority and precedence
 
-1. Explicit user typography requirements.
-2. Accessibility, language, character-set, and platform requirements.
-3. This skill's typography direction.
+Apply decisions in this order:
 
-Unlike the other visual foundations, an existing product typeface does **not** automatically override this skill. Use the type direction below unless the user explicitly specifies another typeface or the required language/character set makes it unsuitable.
+1. Hard constraints: safety, security, privacy, truthful data, and essential functional correctness.
+2. Explicit user requirements and applicable accessibility obligations; when a requirement conflicts with accessibility, data clarity, or core operability, surface the conflict explicitly and propose an accessible way to meet the user's goal rather than silently violating either.
+3. Task, analytical, and platform requirements necessary to complete the user's goal and preserve meaning.
+4. Established coherent product system or explicitly selected design language within the authorized scope, evaluated per subject (`preserve`, `improve within conventions`, `fill unresolved gap`, or `replace under explicit redesign authority`).
+5. Canonical subject-owner defaults for decisions still unresolved by levels 1–4.
+6. Optional aesthetic refinements consistent with the selected direction.
 
-Color remains user/project-defined.
+- **Ownership vs. authority:** Subject ownership determines *which skill resolves an unresolved decision*; precedence determines *what existing constraints that decision must respect*.
+- **Explicit style selection:** An explicit user request sets the scope and design direction at level 2; a style skill supplies aesthetic guidance within that authorization.
+- **Color ownership:** No skill imposes a product hue palette or forces light/dark mode. Color choices belong to the user, product, or project.
 
-## Font roles
+## Font selection and optical sizing
 
-### Primary sans-serif
+1. **Preserve a coherent established product typeface** (level 4) unless the authorized scope asks to modernize or replace it. Do not silently hijack an existing brand's typography — and never treat an existing product using `Inter`, `Roboto`, or `Open Sans` as defective.
+2. **Platform-native typography:** on native/Apple-aligned interfaces, rely on the platform system UI font stack with variable optical sizing (Apple's modern SF Pro family handles optical sizing dynamically; do not hardcode a display-only face across cross-platform web body copy).
+3. **Unresolved web projects (level 5 illustrative defaults):** prefer intentionally chosen, locally available or approved web fonts — not unconsidered boilerplate defaults. Strong illustrative candidates:
+   - **Primary sans-serif (body, UI controls, labels, nav, buttons):** `Geist Sans`, `Switzer`, `Helvetica Neue`, or a platform-appropriate `system-ui` fallback stack.
+   - **Editorial serif (hero headings, editorial statements, quotes when stylistically appropriate):** `Lyon Text`, `Newsreader`, `Playfair Display`, or `Instrument Serif`.
+   - **Monospace (code, shortcuts, IDs, metadata):** `Geist Mono`, `SF Mono`, or `JetBrains Mono`.
+4. **Verify font availability and licensing:** never assume a font name is installed on Windows/Linux/Android, and never add or distribute external/licensed font assets without approval. Check the actual loaded font in rendered output.
+5. **Fallback metrics & multilingual coverage:** configure clean fallbacks with compatible metrics/weights to avoid CLS during font swap, and verify script/character-set coverage (diacritics, CJK, RTL, Cyrillic) for the product's locales.
 
-For body text, UI controls, labels, navigation, and buttons, prefer:
+For a variable face with an `opsz` axis, start with `font-optical-sizing: auto`. Check the computed family and the font actually rendering representative glyphs and weights. Compare fallback-only and loaded states for wrap changes, clipped accents and jumping totals. Use measured `size-adjust` and ascent/descent overrides on fallback faces only when needed. Avoid forcing Latin tracking and measure on connected scripts or CJK.
 
-`SF Pro Display`, `Geist Sans`, `Helvetica Neue`, or `Switzer`, followed by an appropriate system fallback.
+## Type hierarchy, line-height, measure, and tracking
 
-Do not default to `Inter`, `Roboto`, or `Open Sans`.
+- **Scale:** keep it restrained — typically `5–7` distinct steps with clear semantic roles. Prefer size, weight, spacing, and placement before ornamental effects; reserve bold for meaningful emphasis.
+- **Line-height:** display and large headings ~`1.0–1.2`; body text ~`1.4–1.6`; dense controls/labels tighter only when readability stays strong.
+- **Measure:** body prose ~`45–75` characters per line; never stretch reading text across wide viewports. Dense tables and structured workspaces are not prose.
+- **Tracking:** tighten large display text subtly (~`-0.02em` to `-0.04em`) only when the chosen face supports it visually; small labels/caps may loosen slightly; keep body tracking neutral.
 
-### Editorial serif
+Use relative font sizes and unitless line heights where appropriate. Let heading levels express document structure independently of visual size. Inspect one realistic row containing a title, timestamp, negative amount and status. If metadata competes with the title, adjust weight and grouping before reducing legibility.
 
-For hero headings, editorial statements, and quotations when stylistically appropriate, prefer:
+## Numerals, wrapping, and overflow recovery
 
-`Lyon Text`, `Newsreader`, `Playfair Display`, or `Instrument Serif`.
-
-### Monospace
-
-For code, keyboard shortcuts, identifiers, and metadata, prefer:
-
-`Geist Mono`, `SF Mono`, or `JetBrains Mono`.
-
-## Type hierarchy
-
-- Keep the scale restrained, usually about `5–7` clearly distinct steps.
-- Each step should have a clear role rather than existing only for visual variety.
-- Prefer size, weight, spacing, and placement for hierarchy before ornamental treatments.
-- Use regular or medium body weights; reserve bold for meaningful emphasis.
-- Avoid many competing weights and text styles on one screen.
-
-## Line-height
-
-- Display and large headings: approximately `1.0–1.2`.
-- Body text: approximately `1.4–1.6`.
-- Dense labels and controls may be tighter when readability remains strong.
-
-## Measure
-
-For body prose, target approximately `45–75` characters per line.
-
-- Do not stretch reading text to fill a wide viewport.
-- Dense tabular or application content is not prose and may use wider structures.
-
-## Tracking
-
-- Tighten display/large text approximately `-0.02em` to `-0.04em` when the chosen face supports it visually.
-- Small caps and tiny labels may use slightly looser tracking.
-- Avoid excessive letter spacing in normal body copy.
-
-## Numerals
-
-Use tabular numerals for aligned metrics, financial values, times, and comparable numbers when the typeface supports them.
-
-## Editorial quality
-
-- Avoid widows and awkward headline wrapping when practical.
-- Keep headings concise and specific.
-- Avoid uppercase paragraphs.
-- Do not use typographic novelty that slows scanning or task completion.
+- Use **tabular numerals** (`font-variant-numeric: tabular-nums`) for aligned metrics, financial columns, timers, and comparable values when supported.
+- Use `text-wrap: balance` on concise headings and `text-wrap: pretty` on body paragraphs **where browser support fits** to reduce widows and awkward wrapping.
+- Avoid uppercase paragraphs and novelty typography that slows scanning.
+- Handle long unbreakable values (URLs, IDs, hashes) with deliberate wrapping or accessible expansion — never clip silently.
+- Verify legibility at `200%` zoom, user font scaling, and `320px` narrow widths.
 
 ## Review checklist
 
-Verify hierarchy, line-height, measure, wrapping, weight consistency, numerical alignment, and legibility at zoom and narrow widths.
+Verify font precedence (preserved vs intentionally changed), actual loaded font & optical sizing, approved sourcing, fallback metrics/CLS, multilingual coverage, scale clarity, line-height, measure, tracking, tabular numerals, wrapping, overflow recovery, and zoom legibility.

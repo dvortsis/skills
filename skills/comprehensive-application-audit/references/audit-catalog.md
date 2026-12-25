@@ -1,6 +1,24 @@
-## 9. Mandatory audit catalog (58 areas)
+# Audit catalog (58 areas)
 
-Review every area below. The numbered catalog preserves the prior framework; group labels are organizational, not a rigid execution sequence. For each area, use the objectives and verification guidance proportionally to the project. Record nonapplicability explicitly. Do not add speculative scope solely to satisfy an audit.
+Use the declared scope. Full selects 01–58. Focused selects exactly the agreed subset. Record one coverage row per selected ID, including justified exclusions. A finding's primary ID must be selected. Related catalog IDs may lie outside scope without adding rows. Escalate consequential risks outside scope and seek a scope decision. Apply each prompt proportionately to actual maturity, risk and available evidence.
+
+## Conditional prompts within selected areas
+
+Apply a prompt only when the feature or boundary exists or is planned within scope. These prompts add no IDs. For unavailable checks, record what remains unknown.
+
+| Trigger | Relevant IDs | What to trace |
+|---|---|---|
+| Multi-tenant resources | 04, 06, 07, 22 | Follow tenant identity from authentication through queries, cache keys, queues, support tooling, exports and restore. Check isolation across role changes and tenant deletion. |
+| AI or agentic features | 07, 10, 15, 38 | Trace untrusted context into tool calls, approval boundaries and output use. Check provider retention, disclosure of personal data, model drift, evaluation coverage, fallback and token budgets. |
+| Cloud, IaC or CI/CD | 29, 30, 31, 34 | Compare declared and deployed privileges, state drift, secret handling, untrusted build inputs, pinned actions, artifact provenance and promotion controls. |
+| Personal or sensitive data | 06, 07, 23, 39 | Trace purpose, minimization, consent where applicable, retention, access, export and deletion across replicas, logs, backups and processors. |
+| Abuse or resource exhaustion | 07, 19, 20, 38 | Check per-principal limits, expensive inputs, concurrency, backpressure and spend caps. Use existing evidence or authorized isolated tests. |
+| Operational readiness | 25, 26, 35, 37, 40 | Connect service objectives to alerts, on-call ownership, runbooks, incident learning, restore drills, rollback and measured recovery. |
+| Async work, retries or replay | 06, 22, 24, 25, 41 | Trace idempotency keys and retention, ordering, duplicate delivery, partial commits, poison messages and reconciliation of external effects. |
+
+## Synthesis dependencies
+
+Only when selected, reassess complexity (42) and trace requirements (43) after domain work, challenge the draft roadmap and conclusions (44) after reconciliation, then incorporate that challenge into the final roadmap (58). Use available inputs when a predecessor is unselected. Document gaps without expanding scope.
 
 ### Tier 1: Foundational architecture and engineering
 

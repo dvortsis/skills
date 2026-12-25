@@ -1,36 +1,42 @@
 ---
 name: "responsive-layout"
-description: "Defines responsive and adaptive layout behavior, breakpoints, container-aware composition, and the techniques reposition, resize, reflow, show/hide, and re-architect. Use for mobile, tablet, desktop, resize, and cross-window behavior."
+description: "Defines responsive and adaptive layout behavior, breakpoints, container-aware composition, viewport sizing, and the techniques reposition, resize, reflow, show/hide, and re-architect. Use for mobile, tablet, desktop, resize, and cross-window behavior."
 ---
 
 # Responsive Layout
 
-Design for available space without treating responsive design as "shrink the desktop screen." This skill owns breakpoint and adaptation behavior. Grid structure belongs to `layout-grids`; spatial values belong to `layout-spacing`.
+Design for available space without treating responsive design as "shrink the desktop screen." This skill owns breakpoint, viewport-sizing, and adaptation behavior. Grid structure belongs to `layout-grids`; spatial values belong to `layout-spacing`.
 
-## Precedence
+## Authority and precedence
 
-Apply these rules in order:
+Apply decisions in this order:
 
-1. Explicit user requirements.
-2. Accessibility, platform behavior, and functional correctness.
-3. A coherent existing product or design system, except where another installed subject skill explicitly owns the decision.
-4. This skill's defaults.
+1. Hard constraints: safety, security, privacy, truthful data, and essential functional correctness.
+2. Explicit user requirements and applicable accessibility obligations; when a requirement conflicts with accessibility, data clarity, or core operability, surface the conflict explicitly and propose an accessible way to meet the user's goal rather than silently violating either.
+3. Task, analytical, and platform requirements necessary to complete the user's goal and preserve meaning.
+4. Established coherent product system or explicitly selected design language within the authorized scope, evaluated per subject (`preserve`, `improve within conventions`, `fill unresolved gap`, or `replace under explicit redesign authority`).
+5. Canonical subject-owner defaults for decisions still unresolved by levels 1–4.
+6. Optional aesthetic refinements consistent with the selected direction.
 
-Color choices belong to the user, product, or project. Do not invent a product palette, accent hue, surface palette, or light/dark theme requirement.
-
+- **Ownership vs. authority:** Subject ownership determines *which skill resolves an unresolved decision*; precedence determines *what existing constraints that decision must respect*.
+- **Explicit style selection:** An explicit user request sets the scope and design direction at level 2; a style skill supplies aesthetic guidance within that authorization.
+- **Color ownership:** No skill imposes a product hue palette or forces light/dark mode. Color choices belong to the user, product, or project.
 
 ## Principles
 
 - Preserve task completion and access to essential information at every supported size.
-- Use viewport breakpoints for page-level composition and container-aware behavior for reusable regions when appropriate.
-- Breakpoints represent layout needs, not device identities.
-- Prefer a responsive, adaptive, or hybrid approach according to the task.
-- Do not shrink text or controls below readable or accessible sizes merely to preserve a desktop composition.
+- Use **viewport breakpoints** for page-level composition and **CSS container queries (`@container`)** for reusable regions whose layout depends on received space rather than full viewport width.
+- Breakpoints express where the *composition* needs to change, not assumed device identities.
+- Never shrink text or controls below readable/accessible sizes merely to preserve a desktop layout.
 
-## Reference breakpoint ranges
+## Breakpoints and framework reconciliation
 
-When the project has no breakpoint system, use these Fluent 2 ranges as reference defaults:
+When the project **already has a breakpoint system** (e.g., Tailwind CSS default `sm: 40rem/640px`, `md: 48rem/768px`, `lg: 64rem/1024px`, `xl: 80rem/1280px`, `2xl: 96rem/1536px`, or custom theme tokens):
+- Inspect the actual project configuration first.
+- Use the project's real breakpoints and **never blindly equate framework names with Fluent ranges** or mix two competing scales.
+- Distinguish viewport breakpoint tokens from container-query size tokens (`@sm`, `@md`, etc. use their own independent scale).
 
+When the project has **no breakpoint system**, use these Fluent 2-inspired fallback ranges:
 - `small`: `320–479px`
 - `medium`: `480–639px`
 - `large`: `640–1023px`
@@ -38,81 +44,43 @@ When the project has no breakpoint system, use these Fluent 2 ranges as referenc
 - `xx-large`: `1366–1919px`
 - `xxx-large`: `1920px+`
 
-Treat these as defaults, not mandatory thresholds. Prefer breakpoints at widths where the composition actually needs to change.
+Treat range ends as illustrative whole pixels. Use a narrow default and ascending minimums to avoid fractional-width gaps. The rem-to-pixel examples assume a 16px initial font. If the product's `md` starts at 48rem, a 42rem pane inside a wide viewport can still need its narrow layout.
 
-## Responsive vs adaptive
+```css
+.results { container-type: inline-size; }
+.result-row { display: grid; gap: var(--space-group); }
+@container (min-width: 42rem) {
+  .result-row { grid-template-columns: minmax(0, 1fr) auto; }
+}
+```
 
-### Responsive
+Put containment on a parent whose width comes from layout. Query descendants and choose the switch point by fitting actual content, actions and gaps. Without query support the stacked base remains usable.
 
-One composition changes fluidly as available space changes.
+## Five responsive techniques (responsive, adaptive, or hybrid)
 
-### Adaptive
+- **Reposition:** move elements to preserve reading order, balance, and action proximity.
+- **Resize:** adjust dimensions and margins while keeping readable line lengths and avoiding empty oversized panels.
+- **Reflow:** change arrangement (e.g., single column to grid, side panel below main region).
+- **Show / hide:** reduce only genuinely secondary density — never hide essential actions or use hiding to dodge layout problems.
+- **Re-architect:** switch composition when stacking breaks down (e.g., desktop master-detail → focused list-to-detail flow; persistent sidebar → contextual drawer).
 
-The interface switches between materially different compositions at defined ranges.
+## Viewport sizing (`svh` / `dvh`) and height constraints
 
-### Hybrid
+- Prefer natural document flow over viewport-locked shells.
+- When viewport height is genuinely required (full-screen editors, drawers, app shells), choose intentionally instead of blindly replacing `100vh`:
+  - Use **`svh`** (small viewport height) when height stability matters and mobile browser chrome shifts would cause disruptive jumps.
+  - Use **`dvh`** (dynamic viewport height) when following the dynamic browser viewport matters more than layout stability (e.g., bottom-anchored composer).
+- Account for **short-height landscape viewports**, **mobile virtual keyboards**, **safe areas (`env(safe-area-inset-*)`)**, and **split-screen / embedded panes**.
 
-Use fluid behavior inside a layout regime and switch architecture when the task requires a different composition.
+## Overflow, RTL, and state continuity
 
-## Five responsive techniques
+- Zero accidental horizontal page scroll; intentional contained horizontal scroll is acceptable for dense tables or categorical charts when clearly accessible.
+- Avoid nested scroll traps (scrolling inside a short scrolling pane inside a scrolling page).
+- Support RTL via logical CSS properties (`inline-start`/`inline-end`, `margin-inline`, `padding-inline`).
+- **State and focus continuity:** treat adaptation as a presentation change over **one shared source of state**. Do not render duplicate hidden mobile and desktop DOM trees with separate state or duplicate IDs; preserve drafts, active filters, selections, focus, and scroll position across breakpoint transitions.
 
-### Reposition
-
-Move elements to preserve reading order, balance, and focus.
-
-Examples:
-- stacked controls become horizontal;
-- secondary content moves beside primary content;
-- actions move closer to the region they affect.
-
-### Resize
-
-Adjust dimensions and margins as space changes.
-
-- Use additional whitespace on larger canvases when it improves balance.
-- Preserve readable line lengths.
-- Avoid oversized empty panels simply because more width exists.
-
-### Reflow
-
-Change arrangement to use available space efficiently.
-
-Examples:
-- one column becomes two;
-- stacked cards become a grid;
-- a side region moves below the main region.
-
-### Show / hide
-
-Adjust secondary information density.
-
-- Essential actions and content must remain accessible.
-- Hide only genuinely secondary information.
-- Do not use hiding to avoid solving a difficult responsive layout.
-
-### Re-architect
-
-Change the composition itself when scaling or stacking would produce a poor experience.
-
-Examples:
-- desktop master-detail becomes a focused single-view flow;
-- persistent secondary navigation becomes a contextual drawer;
-- a multi-panel workspace becomes progressive disclosure.
-
-## Overflow
-
-- No accidental horizontal page scrolling.
-- Intentional horizontal scrolling is acceptable for dense tables or categorical charts when it preserves readability and is clearly contained.
-- Nothing essential should be clipped or unreachable.
-
-## Input modality
-
-- Preserve adequate touch targets on touch-capable layouts.
-- Do not depend on hover for essential information.
-- Adapt affordances when pointer precision or available space changes.
+When a pane becomes modal, move focus inside only if it opens and release background inertness when returning to a persistent pane. If a focused element disappears, move focus to the equivalent action or its trigger. Restore a list by stable record ID plus offset when row heights change. Do not assume `dvh` accounts for a software keyboard. Test the last field and save action with the keyboard open.
 
 ## Validation
 
-Test representative narrow, medium, wide, and very wide layouts, including at least `320px` and `1920px` when the product supports them.
-
-Verify long labels, localization, zoom, text expansion, large values, empty content, and overflow states.
+Test **just below, at, and just above** actual layout transition widths, representative narrow-to-wide sizes (`320px`–`1920px+` where supported), short heights, zoom (`200%`), long labels/localization, unbreakable strings, empty content, and active editing/selection states across resize.

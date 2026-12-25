@@ -20,9 +20,23 @@ jobs:
         with:
           python-version: '3.12'
       - run: python scripts/verify-skills.py
+      - run: python scripts/test-ui-design-skills.py
+      - run: python -I -B scripts/test-comprehensive-application-audit.py
       - run: python scripts/test-sync.py
+      - run: python -B -m unittest skills/agent-orchestrator/scripts/test_dispatch.py
+  validate-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -B -m unittest skills/agent-orchestrator/scripts/test_dispatch.py
+      - run: python -I -B scripts/test-comprehensive-application-audit.py
   distribute:
-    needs: validate
+    needs: [validate, validate-windows]
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.SKILL_TARGETS != ''
     runs-on: ubuntu-latest
     strategy:

@@ -232,6 +232,13 @@ Material 3 guidance can inform the design even when an official implementation l
 - mark custom implementations clearly,
 - do not claim official platform availability without verification.
 
+## Interoperability with `ui-design-skills`
+
+When Material Design 3 is explicitly requested or established by the project:
+
+- **`material-design-3-ui` owns** Material-specific typography, shape, elevation, color roles, component selection/semantics, navigation patterns, motion, and adaptive conventions.
+- **`ui-design-skills` cooperates** for general product workflows (`application-interface-design`), analytical chart/dashboard/validation work (`analytics-chart-selection`, `dashboard-storytelling`, `data-visualization-design`, `analytics-validation`), explanatory visuals (`infographic-design`), and evidence-based QA (`design-review`) — without overriding established Material conventions with generic fallback defaults.
+
 ## Final principle
 
 **Material Design 3 is a semantic, adaptive, accessible design system.**

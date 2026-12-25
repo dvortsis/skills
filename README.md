@@ -7,10 +7,24 @@ A collection of Agent Skills for AI coding assistants and agents.
 
 ## Skill Collections
 
-- [**UI Design Skills**](./ui-design-skills/README.md): 15 subject-specific Agent Skills for building, polishing, and reviewing modern application interfaces and data visualizations.
+- [**UI Design Skills**](./ui-design-skills/README.md): 15 canonical subject-specific Agent Skills (plus 10 on-demand `references/*.md` files) for building, polishing, and reviewing modern application interfaces, dashboards, and explanatory visuals. Start with `application-interface-design` for application UI work or `design-review` for QA. Legacy root skills `designing-application-interfaces` and `designing-tremor-charts` are narrow compatibility redirects; `material-design-3-ui` remains the specialist for Material Design 3 projects.
 - [**Documentation Skills**](./documentation-skills/README.md): 5 Agent Skills that build slide decks, Word/PDF documents, training, forms, e-learning and GitHub setup guides in the brand of the project they run in, each behind a lint gate.
 
+## Validate pending changes
+
+From the repository root, run `python scripts/verify-skills.py --working-tree` for read-only candidate validation and `python scripts/test-ui-design-skills.py` for package contracts and disposable export checks. Candidate mode includes nonignored untracked skill files, respects deletions and cannot distribute. Review and track intended new files before production export. Live junctions expose checkout edits immediately. Prefer an isolated checkout for coordinated changes and preserve pending work before updating linked files.
+
+The verifier supports a restricted front-matter subset. Use UTF-8 (optional BOM), LF or CRLF and exact `---` lines. Provide `name` and `description` as single-line strings. Optional `compatibility` describes requirements. Optional `version` or `metadata.version` uses major.minor.patch with optional prerelease/build suffixes. Under `metadata:` indent scalar fields by two spaces and use a valid YYYY-MM-DD for `updated`. Keys must be unique within each mapping. Quote ambiguous values and punctuation such as a colon followed by space. UI skill scalars use JSON-style double quotes. Other collections also support plain and single-quoted strings. Comments, lists, deeper mappings and multiline scalars are unsupported.
+
 ## Synchronize skills
+
+Use **one** installation method per target directory so competing copies do not drift:
+
+- **Windows global junctions:** `scripts/install-skills.ps1` / `scripts/sync-skills.ps1` (links `~/.agents/skills/<name>` into this checkout).
+- **Project export copies:** `python scripts/verify-skills.py --project /path/to/project` (writes tracked files + `.skill-sync.json` markers into `.agents/skills` and `.claude/skills`).
+- **`npx skills` CLI (package-level):** target `./ui-design-skills` from the repository root (or `.` inside `ui-design-skills`) when installing only the UI collection.
+
+On partial export failure, `verify-skills.py` reports completed destinations, the failed destination, and whether prior copies were backed up (printing the backup path immediately upon first backup); inspect partial copies and backups, fix the cause and rerun the same command to skip intact destinations. First-time installations may have no backup. Keep LF line endings on managed text files to avoid raw-byte SHA-256 marker conflicts across Windows (`core.autocrlf`) and Linux checkouts.
 
 Use Git, Python 3.10+ and, on Windows, PowerShell 7. Run these commands from a clean checkout of `main`.
 

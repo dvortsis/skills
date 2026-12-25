@@ -7,104 +7,64 @@ description: "Defines structural grids, columns, gutters, margins, regions, alig
 
 Use a structural grid to create coherent placement, hierarchy, and predictable alignment. This skill owns grid structure and alignment. Spacing values belong to `layout-spacing`; breakpoint behavior belongs to `responsive-layout`.
 
-## Precedence
+## Authority and precedence
 
-Apply these rules in order:
+Apply decisions in this order:
 
-1. Explicit user requirements.
-2. Accessibility, platform behavior, and functional correctness.
-3. A coherent existing product or design system, except where another installed subject skill explicitly owns the decision.
-4. This skill's defaults.
+1. Hard constraints: safety, security, privacy, truthful data, and essential functional correctness.
+2. Explicit user requirements and applicable accessibility obligations; when a requirement conflicts with accessibility, data clarity, or core operability, surface the conflict explicitly and propose an accessible way to meet the user's goal rather than silently violating either.
+3. Task, analytical, and platform requirements necessary to complete the user's goal and preserve meaning.
+4. Established coherent product system or explicitly selected design language within the authorized scope, evaluated per subject (`preserve`, `improve within conventions`, `fill unresolved gap`, or `replace under explicit redesign authority`).
+5. Canonical subject-owner defaults for decisions still unresolved by levels 1–4.
+6. Optional aesthetic refinements consistent with the selected direction.
 
-Color choices belong to the user, product, or project. Do not invent a product palette, accent hue, surface palette, or light/dark theme requirement.
+- **Ownership vs. authority:** Subject ownership determines *which skill resolves an unresolved decision*; precedence determines *what existing constraints that decision must respect*.
+- **Explicit style selection:** An explicit user request sets the scope and design direction at level 2; a style skill supplies aesthetic guidance within that authorization.
+- **Color ownership:** No skill imposes a product hue palette or forces light/dark mode. Color choices belong to the user, product, or project.
 
+## Grid anatomy and intrinsic alternatives
 
-## Grid anatomy
+A grid is built from **columns** (placement fields), **gutters** (negative space between columns), **margins** (outer space around the grid), and **regions** (meaningful groupings of columns, rows, or modules).
 
-A grid is built from:
+Prefer the **simplest structural layout** that solves the task:
+- **Normal flow / stack / cluster:** ideal for single-column prose, settings, forms, and action rows — do not force a 12-column grid where simple flex/flow works better.
+- **Intrinsic CSS grids (`auto-fit` / `minmax()`):** ideal for repeatable content tiles when items share importance and adapt naturally to container width.
+- **Sidebar / split shell:** ideal for navigation + workspace or master-detail layouts.
+- **`12-column` grid (fallback when unresolved by levels 1–4):** general-purpose default when dividing cleanly into halves, thirds, quarters, and sixths. Never replace an established product grid merely to standardize on 12 columns.
 
-- **Columns:** placement fields that align content and components.
-- **Gutters:** negative space between columns.
-- **Margins:** outer space around the grid.
-- **Regions:** meaningful groupings of columns, rows, or modules.
+Use fixed, fluid, or hybrid behavior according to content and task. Prefer available container width over assumed device identity for reusable regions.
 
-Gutters and margins may change as layout regimes change.
+For equal-priority tiles, `grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr))` lets a single tile fit below its preferred width. Derive that minimum from the longest useful content. For a split view, budget the minimum usable list width + gutter + detail width **inside** shell padding. When it no longer fits, switch composition before either pane loses its primary action.
 
-## Grid behavior
+## Track overflow and reading order
 
-There is no one-size-fits-all grid.
+- Prevent intrinsic-minimum blowout on grid tracks and flex children using `minmax(0, 1fr)` and `min-inline-size: 0` (`min-width: 0`) where long strings, URLs, code, or tables could push a track wider than its parent.
+- Give shrinking content a destination, such as `overflow-wrap: anywhere` on a URL or a local `overflow-x: auto` table wrapper. Avoid masking overflow on the whole region — that clips focus rings, tooltips, and essential content.
+- Keep **DOM reading order aligned with visual grid order** so keyboard tabbing and screen-reader traversal make sense; avoid visual CSS reordering (`order`, `row-reverse`, negative positioning) that contradicts logical sequence.
 
-- Use fixed, fluid, or hybrid behavior according to content and task.
-- Prefer the available container width over assumed device identity when deciding a reusable component's local layout.
-- A `12-column` grid is the default general-purpose fallback because it divides cleanly into halves, thirds, quarters, and sixths.
-- Do not replace an established product grid merely to standardize on 12 columns.
+## Grid types, regions, and hierarchy
 
-## Grid types
+- **Column grid:** default for general application/web layouts aligning regions to shared vertical fields.
+- **Baseline grid:** useful when multiple text columns or repeated rows need strong vertical rhythm.
+- **Manuscript grid:** reading-heavy content — one constrained primary text column surrounded by margins.
+- **Modular grid:** intersecting rows and columns for dashboards and dense structured modules.
 
-### Column grid
+Use position, space and scale to express importance. A critical status may need one compact line above a much larger working table. Avoid dashboards or screens made of equal-sized panels when the information is not equally important.
 
-Default for most application and web layouts. Align regions and components to shared vertical fields.
-
-### Baseline grid
-
-Useful when multiple text columns or repeated rows need a strong vertical rhythm.
-
-### Manuscript grid
-
-Use for reading-heavy content: one primary text column surrounded by margins. Prioritize readable line length over filling horizontal space.
-
-### Modular grid
-
-Use intersecting rows and columns for dashboards, dense structured content, and repeated modules.
-
-## Regions and hierarchy
-
-- Important content may occupy more grid area than supporting content.
-- Do not force every panel to the same width or visual weight.
-- Use unequal spans intentionally to reinforce hierarchy.
-- Avoid dashboards made of equally sized cards when the information is not equally important.
-
-## Alignment
+## Alignment, content width, and asymmetry
 
 - Align repeated elements to shared edges, columns, baselines, and planes.
-- Text should usually share a consistent leading edge in the reading direction.
-- Images, illustrations, and icons may align centrally relative to adjacent content when their bounding boxes are irregular.
-- Use central composition deliberately when concentrating attention on a single focal region.
-- Near-miss alignment is a defect: elements should align intentionally or differ intentionally.
-- Optical alignment may override mathematically identical offsets.
-
-## Content width
-
-- Do not stretch prose simply because the viewport is wide.
-- Use manuscript-like constraints for reading-heavy content.
-- Let dense application and analytics regions use available width when task performance benefits.
-- Forms and settings rows should not become harder to scan on large monitors.
-
-## Asymmetrical composition
-
-Asymmetry is encouraged when it improves hierarchy, but it must remain disciplined.
-
-- Align asymmetrical regions to the underlying grid.
-- Unequal column spans are valid.
-- Unequal visual weight should be intentional.
-- Do not use asymmetry as permission for arbitrary placement.
-
-## Nested grids
-
-A region may establish its own local grid when its internal structure requires it.
-
-- Keep nested grid edges intentional relative to the parent region.
-- Avoid excessive nesting that makes alignment relationships difficult to understand.
-- Reusable components should respond to the container they receive rather than assuming full-page dimensions.
+- Text normally shares a consistent leading edge in reading direction; images/icons may center optically relative to irregular boxes.
+- Near-miss alignment is a defect: elements align intentionally or differ intentionally.
+- Never stretch prose, forms, or settings rows merely because the viewport is wide; let dense tables and analytics use available width when task efficiency benefits.
+- Asymmetry is welcome when it improves hierarchy, provided every region aligns cleanly to the underlying grid. Keep nested grids minimal and intentional.
 
 ## Review checklist
 
 Verify:
-
-- columns, gutters, and margins form a coherent system;
-- major regions align to shared structural lines;
-- important regions receive appropriate area;
-- content widths fit the task;
-- asymmetry is grid-aligned;
-- there are no accidental near-miss edges;
+- simplest suitable layout structure was chosen (intrinsic/flow vs column/modular);
+- columns, gutters, margins, and regions align without near-miss edges;
+- grid tracks use `minmax(0, 1fr)` / `min-inline-size: 0` where overflow risk exists without blind clipping;
+- visual order matches DOM/keyboard reading order;
+- important regions receive proportional area and content widths fit the task;
 - nested grids are necessary and understandable.

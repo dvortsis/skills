@@ -1,85 +1,68 @@
 ---
 name: "minimalist-visual-style"
-description: "Applies a premium utilitarian editorial-minimalist visual direction without owning layout mechanics, color palettes, typography rules, icon systems, geometry, or motion timing. Use when the user wants a clean, modern, restrained, document-style interface or when no coherent product visual language exists."
+description: "Applies an optional utilitarian editorial-minimalist aesthetic (flat surfaces, quiet chrome, no gradients, restrained composition) when explicitly requested or deliberately chosen as the greenfield visual direction. Do not auto-apply solely for generic 'clean' or 'modern' wording."
 ---
 
 # Minimalist Visual Style
 
-Apply a calm, editorial, utilitarian aesthetic while deferring technical decisions to the subject-specific foundation skills.
+Apply a calm, editorial, utilitarian aesthetic **when explicitly requested or deliberately selected as the greenfield visual direction**. Do not force this aesthetic onto unrelated branded products or auto-apply it simply because a prompt says "clean" or "modern."
 
-## Precedence
+## Authority and precedence
 
-1. Explicit user requirements.
-2. Accessibility and functional correctness.
-3. A coherent existing product visual language.
-4. This style skill when no coherent product visual language exists or when the user explicitly requests this aesthetic.
+Apply decisions in this order:
 
-Typography is an intentional exception: use `typography-ui` for the prescribed font direction unless the user explicitly specifies another typeface.
+1. Hard constraints: safety, security, privacy, truthful data, and essential functional correctness.
+2. Explicit user requirements and applicable accessibility obligations; when a requirement conflicts with accessibility, data clarity, or core operability, surface the conflict explicitly and propose an accessible way to meet the user's goal rather than silently violating either.
+3. Task, analytical, and platform requirements necessary to complete the user's goal and preserve meaning.
+4. Established coherent product system or explicitly selected design language within the authorized scope, evaluated per subject (`preserve`, `improve within conventions`, `fill unresolved gap`, or `replace under explicit redesign authority`).
+5. Canonical subject-owner defaults for decisions still unresolved by levels 1–4.
+6. Optional aesthetic refinements consistent with the selected direction.
 
-Color is always defined by the user/product/project.
+- **Ownership vs. authority:** Subject ownership determines *which skill resolves an unresolved decision*; precedence determines *what existing constraints that decision must respect*.
+- **Explicit style selection:** An explicit user request sets the scope and design direction at level 2; a style skill supplies aesthetic guidance within that authorization.
+- **Color ownership:** No skill imposes a product hue palette or forces light/dark mode. Color choices belong to the user, product, or project.
 
-## Companion skills
+## Companion owners (do not redefine here)
 
-Do not redefine their rules here:
+Defer technical decisions to their canonical owners:
+- `layout-spacing` (spacing ramp & density)
+- `layout-grids` (grid mechanics & alignment)
+- `responsive-layout` (breakpoints & adaptation)
+- `typography-ui` (type roles, optical sizing, scale)
+- `component-geometry` (radii, borders, pill rule, target bounds)
+- `iconography-ui` (icon family & canonical emoji rule)
+- `motion-ui` (timing, easing, reduced motion)
+- `application-interface-design` (universal anti-slop copy, realistic data, workflows, semantic color/surface discipline)
 
-- `layout-spacing`
-- `layout-grids`
-- `responsive-layout`
-- `typography-ui`
-- `component-geometry`
-- `iconography-ui`
-- `motion-ui`
+## Positive editorial craft principles
 
-## Aesthetic principles
+- Favor document-like, editorial clarity and decisive scale contrast over generic SaaS ornamentation.
+- Let typography, whitespace, alignment, and crisp shared edges carry visual hierarchy.
+- Use quiet, flat, restrained surfaces so user content and primary actions remain dominant.
+- Use asymmetrical grid-aligned compositions when hierarchy benefits from unequal weight (`layout-grids`), avoiding uniform card walls where items differ in importance.
+- Group meaningfully with whitespace and subtle hairlines rather than wrapping every section in a card.
 
-- Favor a document-like, editorial hierarchy over generic SaaS ornamentation.
-- Prefer flat, restrained surfaces and deliberate structure.
-- Let typography, whitespace, alignment, and scale carry hierarchy.
-- Use asymmetrical bento-style compositions when they improve hierarchy, but align them to `layout-grids`.
-- Use cards only for meaningful grouping.
-- Avoid decorative complexity that does not improve comprehension.
+## Style-specific negative constraints (when this aesthetic is active)
 
-## Negative constraints
+- **Do not use gradients** (surface, text, button, or background depth gradients).
+- Do not use neon accents, glowing borders, or 3D glassmorphism.
+- Avoid heavy drop shadows; keep only restrained product elevation where depth aids clarity.
+- Defer pill-button restrictions to `component-geometry` and emoji restrictions to `iconography-ui`.
+- *(Universal rules banning fake KPIs, `John Doe`/`Acme Corp`/`Lorem Ipsum`, and AI-copy clichés live in `application-interface-design` so they govern ALL interfaces, not just minimalist ones.)*
 
-- **Do not use gradients.**
-- Do not use neon effects or 3D glassmorphism.
-- Avoid heavy drop shadows; preserve only restrained project elevation when useful.
-- Do not use large pill-shaped containers or primary buttons unless the product language explicitly requires them.
-- Do not use emoji in product-interface copy, headings, markup, or alt text unless the product language explicitly calls for emoji.
-- Do not use generic placeholders such as `John Doe`, `Acme Corp`, or `Lorem Ipsum` in polished UI examples.
-- Avoid AI-copy clichés such as `Elevate`, `Seamless`, `Unleash`, `Next-Gen`, `Game-changer`, and `Delve`.
+## Worked reduction
+
+For a review queue, place the queue name and count on one leading edge, align due dates down a shared column and give the selected record a clear marker plus text. Remove repeated icon boxes and nested panels. Keep the deadline, row action, keyboard focus ring and error explanation visible. For a publication index, lead with the most recent title and a purposeful crop, then align supporting dates and bylines. Avoid giving every entry a cover treatment.
 
 ## Imagery
 
-- Use imagery only when it supports comprehension, context, hierarchy, or brand expression.
-- Prefer high-quality, intentionally cropped photography.
-- Keep illustration style coherent across a product.
-- Do not add decorative backgrounds merely because a section feels empty.
-- Do not use gradients as background depth.
-
-## Density and whitespace
-
-Use `layout-spacing` as the authority.
-
-Within its allowed system:
-
-- favor the roomier end for editorial or marketing surfaces;
-- keep productivity controls and analytics regions appropriately compact;
-- use whitespace as hierarchy rather than as decoration.
-
-## Composition
-
-- Prefer clear focal points and strong scale contrast.
-- Avoid a uniform grid of same-sized cards when hierarchy calls for unequal weight.
-- Favor crisp shared edges and controlled asymmetry.
-- Keep surfaces visually quiet enough that content remains dominant.
+- Use imagery only when it serves comprehension, context, hierarchy, or product expression.
+- Prefer purposeful, cleanly cropped photography or coherent illustration sets — never decorative background filler behind empty sections.
 
 ## Execution
 
-1. Inspect the existing product visual system.
-2. Preserve it if coherent unless the user explicitly requests the minimalist direction.
-3. Apply `typography-ui`.
-4. Use project-defined color only.
-5. Defer spatial, grid, responsive, geometry, icon, and motion decisions to their subject skills.
-6. Remove decorative elements that do not improve comprehension or brand expression.
-7. Verify the result still feels native to the product rather than like a pasted template.
+1. Confirm this aesthetic is authorized by the user or deliberately selected for an unstyled/greenfield screen.
+2. Defer spatial, grid, responsive, typography, geometry, icon, and motion decisions to their canonical owners.
+3. Use project-defined semantic color roles only (`application-interface-design`).
+4. Strip ornamentation that fails to improve comprehension or product character.
+5. Inspect the first viewport at working and narrow widths. Name what draws the eye first, what follows and which controls still read as interactive. Restore cues or density if removing decoration made the next action harder to find.

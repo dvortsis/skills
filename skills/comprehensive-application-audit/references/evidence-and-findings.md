@@ -1,4 +1,8 @@
-## 5. Evidence and verification standard
+# Evidence and findings
+
+Match coverage exactly to the declared scope (full 01–58 or focused selection). Every primary finding area must be selected. Related IDs may reference other catalog areas without adding coverage rows. Escalate material out-of-scope risks.
+
+## Evidence and verification standard
 
 ### 5.1 Evidence classes
 
@@ -14,15 +18,42 @@ Evidence class is not severity. A potential critical security issue supported on
 
 Record repository-relative file paths, symbols and line ranges where available, revision, requirement IDs, test commands and results, source URLs/versions for external guidance, and relevant environment details. Prefer small redacted excerpts over full sensitive files. Use stable evidence IDs (`E-001`, etc.) to link findings to supporting observations.
 
+### Observation and claim qualification
+
+Assign one class per indexed observation. Classify each finding's principal claim separately. Link the precise observation that supports an E1, E2 or E3 claim at that class. An E1 timeout supports a reproduced symptom. A proposed locking cause may still be E4. A specification can establish the expectation at E3 while runtime enforcement remains unknown. E5 alone cannot establish a defect. Record which obligation each observation addresses. Never upgrade a claim by taking the strongest class anywhere in its links.
+
+### Disproof gate
+
+Challenge every P0/P1 finding, major recommendation, consequential positive assurance (including high-consequence `reviewed_clear` and `ready`) and material `not_applicable` exclusion. Record the obligation and authoritative expectation, paths and environments examined, supporting evidence, strongest plausible counterexample, existing mitigations, contrary evidence, unexamined boundaries, reviewer and outcome. Separate observed symptom, inferred mechanism, preconditions and impact. Check alternate entry points and exceptions before declaring a control universal or absent.
+
+For example, an isolated stub intentionally deferred beyond this milestone is planned work. Trace whether it can actually ship or affect current data before assigning severity. Narrow or withdraw unsupported claims, disclose unresolved checks and escalate material uncertainty. Reconcile all obligations before either fully reviewed disposition or a ready verdict.
+
 ### 5.2 Test and performance rules
 
-- Record exact command, working directory, revision, dependency/tool versions, input/fixture, environment, execution date, exit status, and relevant output or artifact. Mark unavailable fields as such.
+- Record a safe reproducible command with placeholders for secrets, working directory, baseline revision, tool and dependency versions, synthetic fixture or seed, environment, date, exit status and sanitized output locator. Include setup, isolation, side effects and cleanup requirements. Describe sensitive or unsafe steps without publishing payloads, credentials, private URLs or personal data. Mark omissions and their effect on reproducibility.
 - Distinguish a test that passed, failed, skipped, was not run, or was blocked. A passing build is not proof of all functionality, and a passing test suite is not proof of security or full coverage.
 - For performance claims, document workload, dataset distribution and size, hardware, cache state, concurrency, durability/security configuration, warmup and repetitions. Compare equivalent conditions and report relevant latency percentiles, throughput and resource usage. Avoid claims of superiority based solely on library documentation or popularity.
 - For reliability, distinguish process termination from operating-system crash and power loss. Do not extrapolate one test to a stronger guarantee. Use isolated fault injection only when authorized.
 - For security, prefer safe static analysis and bounded local verification. Do not disclose exploit payloads or secrets in a general report; describe risk and remediation with sufficient evidence.
 - For accessibility and usability, combine applicable automated checks with task-based and keyboard/assistive-technology checks where feasible. Automated tests alone do not establish conformance.
 - For dependencies, distinguish documented capability, actual integration feasibility, license compatibility, maintenance evidence and measured performance. Recommend additions/replacements only if benefits justify cost and risks.
+
+## Canonical enum table
+
+Use these case-sensitive tokens with the [reporting schema](reporting.md). Coverage evidence classes are derived from observations. Findings use one principal class.
+
+| Dimension | Values |
+|---|---|
+| Owner | `Parent A B C D` |
+| Applicability | `applicable not_applicable unknown` |
+| Maturity | `verified_implemented implemented_unverified partial planned blocked deferred retired unknown mixed not_applicable` |
+| Area disposition | `reviewed_clear reviewed_findings partial blocked not_applicable` |
+| Evidence class | `E1 E2 E3 E4 E5` |
+| Severity | `P0 P1 P2 P3 P4` |
+| Confidence | `high medium low` |
+| Effort | `XS S M L XL unknown` |
+| Finding disposition | `fix_now before_dependency before_release planned defer accept_risk decision_required` |
+| Finding type | `defect design_risk security_privacy_risk unexpected_gap temporary_implementation validation_gap blocker optimization optional_enhancement` |
 
 ## 6. Finding classification
 
@@ -34,13 +65,13 @@ Record repository-relative file paths, symbols and line ranges where available, 
 | Design risk | Architectural/design weakness likely to cause material harm or rework |
 | Security/privacy risk | Potential or confirmed weakness in protection or data handling |
 | Unexpected gap | Required capability absent or incomplete when it should already exist |
-| Planned work | Intentionally unfinished requirement; track in roadmap rather than inventing a defect |
 | Temporary implementation | Mock, stub, bypass, workaround or provisional choice requiring explicit retirement criteria |
 | Validation gap | Claim or requirement lacks sufficient test/inspection evidence |
 | Blocker | Issue preventing meaningful verification or dependent development |
 | Optimization | Evidence-supported improvement to resource use, performance or simplicity |
 | Optional enhancement | New value not required for approved scope; backlog only |
-| Positive assurance | Existing solution is appropriate; retain it (record in coverage rather than inflating finding counts) |
+
+Keep ordinary planned work in the roadmap and positive assurances in coverage and the report. Neither is a finding type.
 
 ### 6.2 Severity
 
@@ -56,7 +87,7 @@ Rate actual impact, likelihood/exposure and affected scope. Do not assign P0/P1 
 
 ### 6.3 Audit-area disposition
 
-Every audit ID receives one of:
+Every selected audit ID receives one of the following, subject to the reconciliation gates in [reporting.md](reporting.md).
 
 - **Reviewed, no material findings**: applicable scope examined with sufficient evidence for stated conclusions; not a certification.
 - **Reviewed, findings recorded**: applicable scope examined and material findings linked.
@@ -81,6 +112,8 @@ Track implementation maturity separately. An area can be reviewed at design leve
 
 ## 8. Required specialist deliverable schema
 
+Use separate monotonic, never-reused counters per specialist for observations and findings, starting at `A-E-001` and `A-F-001` for A, likewise for B–D. Resume counters across waves and reserve issued IDs even after withdrawal. Preserve original author, session and baseline on transfer. Successors use their own counters. Only Parent assigns final IDs and keeps the mapping in redacted provenance notes. Never put temporary IDs in authoritative relationships.
+
 For each specialist report include baseline, execution mode, assigned IDs, scope inspected, exclusions, commands/tests, summary, per-area coverage rows, findings, positive assurances, cross-domain dependencies, blockers and evidence references. Each finding must use this template:
 
 ```markdown
@@ -98,6 +131,7 @@ For each specialist report include baseline, execution mode, assigned IDs, scope
 - Dependencies, migration/compatibility risks, relative effort:
 - Acceptance criteria and verification procedure:
 - Recommended disposition (fix now, before dependency, before release, planned, defer, accept risk, or decision required):
+- Counterexample, mitigations, reviewer and disproof outcome:
 - Limitations / open questions:
 ```
 

@@ -2,8 +2,7 @@
 """Resolve a model family name (opus, sonnet, astra, neon, ...) to the newest model each CLI offers.
 
 A full, versioned model ID is never changed. A bare family name resolves to the newest model the CLI lists
-in that family, so a new release is used as soon as the CLI's own model list has it. Unknown names, and any
-failure to read a model list, pass through unchanged.
+in that family, so a new release is used as soon as the CLI's own model list has it. Unconstrained aliases pass through with a warning if discovery fails.
 """
 from __future__ import annotations
 
@@ -11,43 +10,81 @@ import json
 import os
 import re
 import shutil
-import subprocess
+from dataclasses import dataclass
+from functools import lru_cache
+
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
+
+import bounded_io
 
 EFFORT_TIERS = ("low", "medium", "high", "xhigh", "max")
 VENDOR_PREFIXES = ("claude", "gpt", "gemini")
-CONTEXT_SUFFIX = re.compile(r"(\[[^\]]+\])$")  # e.g. opus[1m]
 
 
-def _run(argv: list[str], timeout: int = 30) -> str:
-    exe = shutil.which(argv[0])
+@dataclass(frozen=True)
+class Model:
+    vendor: str
+    family: str
+    version: tuple[int, ...]
+    date: int
+    tier: str
+    suffix: str
+    concrete: bool
+
+
+@lru_cache(maxsize=2048)
+def parse(value: str) -> Model:
+    base = value.strip().lower()
+    suffix = "[1m]" if base.endswith("[1m]") else ""
+    base = base.removesuffix(suffix).strip()
+    if "[" in base or "]" in base:
+        raise ValueError("Invalid or repeated context suffix.")
+    parts = [p for p in re.split(r"[-.]", base) if p]
+    vendor = parts.pop(0) if parts and parts[0] in VENDOR_PREFIXES else ""
+    tier = parts.pop() if len(parts) > 1 and parts[-1] in EFFORT_TIERS else ""
+    version = tuple(int(t) for t in parts if t.isdecimal() and len(t) < 8)
+    date = next((int(t) for t in parts if t.isdecimal() and len(t) == 8), 0)
+    family = "-".join(t for t in parts if not t.isdecimal())
+    return Model(vendor, family, version, date, tier, suffix, any(c.isdigit() for c in base))
+
+
+def parse_model_id(model_id):
+    parsed = parse(model_id)
+    return parsed.family, parsed.version, parsed.tier
+
+
+@dataclass(frozen=True)
+class Resolution:
+    model: str
+    note: str = ""
+
+    @property
+    def state(self):
+        if not self.model:
+            return "provider_default"
+        return "resolved" if parse(self.model).concrete else "unresolved_alias"
+
+    def __iter__(self):
+        return iter((self.model, self.note))
+
+    def __getitem__(self, index):
+        return (self.model, self.note)[index]
+
+
+def _run(argv, timeout=30, *, executable="", env=None, cwd=None):
+    exe = executable or shutil.which(argv[0])
     if not exe:
         return ""
-    proc = subprocess.run(
-        [exe, *argv[1:]], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout
-    )
-    return (proc.stdout or "") if proc.returncode == 0 else ""
+    result = bounded_io.run([exe, *argv[1:]], timeout=timeout, env=env, cwd=cwd)
+    if result.error_kind == "termination_unconfirmed":
+        raise bounded_io.TerminationUnconfirmed
+    return result.stdout if result.returncode == 0 and not result.error_kind else ""
 
 
-def parse_model_id(model_id: str) -> tuple[str, tuple[int, ...], str]:
-    """Split an ID into (family, version, effort tier).
-
-    claude-opus-5-6 -> ("opus", (5, 6), ""); gpt-6.3-astra -> ("astra", (6, 3), "");
-    gemini-4-neon-high -> ("neon", (4,), "high"); claude-haiku-4-5-20251001 -> ("haiku", (4, 5), "").
-    """
-    tokens = [t for t in re.split(r"[-.]", model_id.strip().lower()) if t]
-    if tokens and tokens[0] in VENDOR_PREFIXES:
-        tokens = tokens[1:]
-    tier = tokens.pop() if len(tokens) > 1 and tokens[-1] in EFFORT_TIERS else ""
-    version = tuple(int(t) for t in tokens if t.isdigit() and len(t) < 8)  # 8 digits is a date stamp
-    family = "-".join(t for t in tokens if not t.isdigit())
-    return family, version, tier
-
-
-def _is_family_name(requested: str) -> bool:
-    """True for a bare family such as 'opus', 'Opus' or 'neon-high'; false for anything with a version."""
-    return bool(requested) and not any(ch.isdigit() for ch in requested)
+def eligible(m):
+    return (isinstance(m, dict) and not m.get("disabled") and not m.get("deprecated")
+            and m.get("section") != "deprecated" and m.get("visibility", "list") == "list")
 
 
 def claude_catalog(catalog_dir: Path | None = None) -> dict[str, Any]:
@@ -67,29 +104,41 @@ def claude_catalog(catalog_dir: Path | None = None) -> dict[str, Any]:
 def claude_models(catalog_dir: Path | None = None) -> list[dict[str, Any]]:
     config = claude_catalog(catalog_dir)
     models = []
-    for m in config.get("models", []):
-        if not isinstance(m, dict) or m.get("disabled") or m.get("section") == "deprecated":
+    rows = config.get("models", [])
+    known = {m["id"] for m in rows if isinstance(m, dict) and isinstance(m.get("id"), str)}
+    excluded = {m["id"] for m in rows if isinstance(m, dict) and m.get("id") and not eligible(m)}
+    for m in rows:
+        if not eligible(m) or not m.get("id") or m["id"] in excluded:
             continue
-        family = (m.get("runtime") or {}).get("family") or parse_model_id(m.get("id", ""))[0]
-        models.append({"id": m.get("id", ""), "label": m.get("name", ""), "family": family})
+        family = (m.get("runtime") or {}).get("family") or parse(m["id"]).family
+        models.append({"id": m["id"], "label": m.get("name", ""), "family": family})
+    # Some caches advertise a new concrete target before the model row appears.
+    # Put it through the same list and ranking path, never resurrect excluded rows.
+    for family, alias in (config.get("provider_alias_targets") or {}).items():
+        target = alias.get("default") if eligible(alias) else None
+        if not isinstance(target, str) or target in known:
+            continue
+        spec = parse(target)
+        if spec.concrete and spec.family == family.lower() and target.removesuffix("[1m]") not in excluded:
+            models.append({"id": target, "label": target, "family": family})
     return models
 
 
-def codex_models() -> list[dict[str, Any]]:
+def codex_models(**context) -> list[dict[str, Any]]:
     try:
-        data = json.loads(_run(["codex", "debug", "models"]) or "{}")
+        data = json.loads(_run(["codex", "debug", "models"], **context) or "{}")
     except ValueError:
         return []
     return [
         {"id": m["slug"], "label": m.get("display_name", m["slug"]), "family": parse_model_id(m["slug"])[0]}
         for m in data.get("models", [])
-        if isinstance(m, dict) and m.get("slug") and m.get("visibility") == "list"
+        if eligible(m) and m.get("slug") and m.get("visibility") == "list"
     ]
 
 
-def agy_models(text: str | None = None) -> list[dict[str, Any]]:
+def agy_models(text: str | None = None, **context) -> list[dict[str, Any]]:
     if text is None:
-        text = _run(["agy", "models"], timeout=30)
+        text = _run(["agy", "models"], **context)
     models = []
     for line in text.splitlines():
         trimmed = line.strip()
@@ -102,64 +151,54 @@ def agy_models(text: str | None = None) -> list[dict[str, Any]]:
     return models
 
 
-def newest_in_family(
-    models: list[dict[str, Any]], family: str, tier: str = "", prefer_tier: str = ""
-) -> str:
-    """Highest-version model in the family. With effort tiers in the IDs, keep the requested tier."""
-    family = family.lower()
+def newest_in_family(models, family, tier="", prefer_tier="", vendor=""):
     candidates = []
-    for order, m in enumerate(models):
-        fam, version, id_tier = parse_model_id(m["id"])
-        if (m.get("family") or fam).lower() == family:
-            candidates.append((version, id_tier, order, m["id"]))
-    if not candidates:
-        return ""
-    newest = max(c[0] for c in candidates)
-    top = [c for c in candidates if c[0] == newest]
-    if all(not c[1] for c in top):
-        return min(top, key=lambda c: c[2])[3]
-    for wanted in (tier,) if tier else (prefer_tier, "high"):
-        match = [c for c in top if wanted and c[1] == wanted]
-        if match:
-            return match[0][3]
-    return "" if tier else min(top, key=lambda c: c[2])[3]
+    for m in models:
+        if not eligible(m) or not m.get("id"):
+            continue
+        parsed = parse(m["id"])
+        if (m.get("family") or parsed.family).lower() != family.lower():
+            continue
+        if (vendor and parsed.vendor != vendor) or (tier and parsed.tier != tier):
+            continue
+        rank = (parsed.version, parsed.date, bool(prefer_tier and parsed.tier == prefer_tier),
+                parsed.tier == "high", m["id"])
+        candidates.append(rank)
+    return max(candidates)[-1] if candidates else ""
 
 
-def resolve_model(
-    agent: str,
-    requested: str,
-    *,
-    effort: str = "",
-    lister: Callable[[str], list[dict[str, Any]]] | None = None,
-    catalog_dir: Path | None = None,
-) -> tuple[str, str]:
-    """Return (model to pass, note). A full ID, or a name no list knows, comes back unchanged."""
+def validate_request(requested, effort):
+    spec = parse(requested)
+    if spec.tier and effort and effort != spec.tier:
+        raise ValueError("Model tier conflicts with --effort.")
+    return spec
+
+
+def resolve_model(agent, requested, *, effort="", lister=None, catalog_dir=None,
+                  executable="", env=None, cwd=None, timeout=30) -> Resolution:
     requested = (requested or "").strip()
-    suffix_match = CONTEXT_SUFFIX.search(requested)
-    suffix = suffix_match.group(1) if suffix_match else ""
-    base = requested[: len(requested) - len(suffix)] if suffix else requested
-    if not _is_family_name(base):
-        return requested, ""
-    family, _, tier = parse_model_id(base)
-
+    spec = validate_request(requested, effort)
+    if not requested or spec.concrete:
+        return Resolution(requested)
     try:
-        if agent == "claude" and lister is None:
-            alias = claude_catalog(catalog_dir).get("provider_alias_targets", {}).get(family.lower(), {})
-            target = alias.get("default") if isinstance(alias, dict) else ""
-            if target:
-                return target + suffix, f"'{requested}' resolved to the newest {family} model, {target}{suffix}."
         if lister:
-            models = lister(agent)
+            rows = lister(agent)
         elif agent == "claude":
-            models = claude_models(catalog_dir)
+            rows = claude_models(catalog_dir)
         else:
-            models = list_for_agent(agent)
-        resolved = newest_in_family(models, family, tier=tier, prefer_tier=effort)
-    except Exception as exc:  # noqa: BLE001 - a lookup failure must never block the turn
-        return requested, f"Could not read the {agent} model list ({exc}); passed '{requested}' through."
+            rows = list_for_agent(agent, executable=executable, env=env, cwd=cwd, timeout=timeout)
+        resolved = newest_in_family(rows, spec.family, spec.tier, effort, spec.vendor)
+    except bounded_io.TerminationUnconfirmed:
+        raise
+    except Exception:
+        resolved = ""
     if not resolved:
-        return requested, f"No {agent} model family '{family}' found; passed '{requested}' through."
-    return resolved + suffix, f"'{requested}' resolved to the newest {family} model, {resolved}{suffix}."
+        if spec.tier:
+            raise ValueError("Cannot confirm a model matching the requested tier.")
+        return Resolution(requested, f"No confirmed {agent} model match. Passing alias through, continuity unverified.")
+    if spec.suffix and not parse(resolved).suffix:
+        resolved += spec.suffix
+    return Resolution(resolved, f"Resolved {requested} to {resolved}.")
 
 
 def claude_default_model(cwd: str = "", home: Path | None = None, env: dict[str, str] | None = None) -> str:
@@ -180,14 +219,14 @@ def claude_default_model(cwd: str = "", home: Path | None = None, env: dict[str,
     return ""
 
 
-def list_for_agent(agent: str) -> list[dict[str, Any]]:
+def list_for_agent(agent: str, **context) -> list[dict[str, Any]]:
     if agent == "claude":
         return claude_models()
     if agent == "codex":
-        return codex_models()
-    return agy_models()
+        return codex_models(**context)
+    return agy_models(**context)
 
 
 def newest_by_family(models: list[dict[str, Any]]) -> dict[str, str]:
-    families = sorted({m["family"] for m in models if m.get("family")})
+    families = sorted({m.get("family") or parse(m["id"]).family for m in models if eligible(m) and m.get("id")})
     return {f: newest_in_family(models, f) for f in families}

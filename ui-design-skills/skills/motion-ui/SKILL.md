@@ -1,77 +1,68 @@
 ---
 name: "motion-ui"
-description: "Defines UI motion duration, easing, entrance behavior, staggered reveals, performance, reduced-motion support, and interaction animation. Use for transitions, hover/active feedback, scroll entry, modal motion, and animation polish."
+description: "Defines UI motion duration, easing, entrance behavior, staggering, interruption, performance, reduced-motion support, and interaction animation. Use for transitions, hover/active feedback, modal motion, and animation polish."
 ---
 
 # UI Motion
 
-Motion should explain change, hierarchy, or continuity without delaying work. This skill owns motion behavior.
+Motion explains change, hierarchy, or continuity without delaying work. This skill owns motion behavior and animation safety.
 
-## Precedence
+## Authority and precedence
 
-Apply these rules in order:
+Apply decisions in this order:
 
-1. Explicit user requirements.
-2. Accessibility, platform behavior, and functional correctness.
-3. A coherent existing product or design system, except where another installed subject skill explicitly owns the decision.
-4. This skill's defaults.
+1. Hard constraints: safety, security, privacy, truthful data, and essential functional correctness.
+2. Explicit user requirements and applicable accessibility obligations; when a requirement conflicts with accessibility, data clarity, or core operability, surface the conflict explicitly and propose an accessible way to meet the user's goal rather than silently violating either.
+3. Task, analytical, and platform requirements necessary to complete the user's goal and preserve meaning.
+4. Established coherent product system or explicitly selected design language within the authorized scope, evaluated per subject (`preserve`, `improve within conventions`, `fill unresolved gap`, or `replace under explicit redesign authority`).
+5. Canonical subject-owner defaults for decisions still unresolved by levels 1–4.
+6. Optional aesthetic refinements consistent with the selected direction.
 
-Color choices belong to the user, product, or project. Do not invent a product palette, accent hue, surface palette, or light/dark theme requirement.
+- **Ownership vs. authority:** Subject ownership determines *which skill resolves an unresolved decision*; precedence determines *what existing constraints that decision must respect*.
+- **Explicit style selection:** An explicit user request sets the scope and design direction at level 2; a style skill supplies aesthetic guidance within that authorization.
+- **Color ownership:** No skill imposes a product hue palette or forces light/dark mode. Color choices belong to the user, product, or project.
 
+## Durations and easing (fallback when unresolved by levels 1–4)
 
-## Durations
-
-- Routine UI transitions: generally `150–250ms`.
-- Larger or entrance transitions: generally `300–500ms`.
+- Routine UI transitions: ~`150–250ms`.
+- Larger state or entrance transitions: ~`300–500ms`.
 - Avoid slower motion unless the interaction genuinely requires it.
+- Prefer **ease-out** for entering elements and **ease-in** for exiting elements; reserve linear easing for continuous motion where constant velocity is intentional (e.g., progress sweep, spinner).
 
-## Easing
+## Immediate content availability and staggering
 
-- Prefer ease-out for entering elements.
-- Prefer ease-in for exiting elements.
-- Avoid linear easing except for continuous motion where constant velocity is intentional.
+**Never delay access to meaningful content or essential interaction for an entrance animation.**
 
-## Access to content
+- Keep meaningful content **immediately available in the DOM** — do **not** use delayed DOM mounting as a visual stagger/reveal mechanism (delayed mounting risks layout shift, altered keyboard order, broken find-in-page, and delayed screen-reader discovery).
+- Never leave mounted controls **visually invisible yet keyboard-focusable** while awaiting a reveal delay.
+- When presentation-only staggering helps scan order (e.g., CSS/WAAPI animation on already-mounted non-critical visuals):
+  - keep initial/fallback visibility safe if animation fails or is disabled;
+  - use small steps (e.g., ~`40–80ms`) with a **bounded cumulative total delay** (avoid long cascades on long lists);
+  - never withhold critical information, navigation, primary actions, or required form controls.
+  - for example, cap a decorative sequence with `min(index, 3) × 50ms` so the last delay stays at 150ms even for 100 rows. Remove delays under reduced motion.
+- Reserve **delayed mounting** strictly for genuine functional needs: lazy loading, virtualization, or deferred data acquisition — paired with reserved dimensions (no CLS) and accessibility checks.
 
-Never delay access to content or essential interaction for an entrance animation.
+## Interruption, cancellation, and state feedback
 
-- The interface must remain usable when animation is disabled.
-- Do not block input until decorative animation completes.
+- Transitions must handle rapid toggling, repeated clicks, and cancellation cleanly (interrupt in place rather than queuing stuck animations).
+- Hover, `focus-visible`, active (e.g., subtle `scale(0.98)` when appropriate), loading, and state transitions should reinforce state changes cleanly.
+- Do **not** reanimate an entire dashboard, list, or page after minor filter, sort, edit, or background refresh updates.
 
-## Staggered reveals
-
-When staggered reveals improve scan order:
-
-- sequence non-critical item mounts rather than mounting every staggered item simultaneously;
-- use small cascade delays, around `80ms` when appropriate;
-- never withhold critical information, navigation, primary actions, or required form controls;
-- the reduced-motion path should make all required content available immediately.
+Update expanded/selected state and focus with the logical action. On close, prevent interaction with an exiting visual copy. Cancel obsolete completion handlers if the user reopens it. Avoid making cleanup, navigation or focus restoration depend solely on `transitionend`, which may never fire after cancellation or with zero duration. Test open → close → reopen while tabbing and repeat with motion disabled.
 
 ## Performance
 
-- Prefer `transform` and `opacity`.
-- Avoid animating layout-triggering properties such as `top`, `left`, `width`, and `height` when an equivalent transform is possible.
-- Avoid layout shift, jank, and animation that causes repeated expensive reflow.
-- Use `will-change` sparingly and only for actively animating elements.
+- Prefer GPU-composited `transform` and `opacity` properties.
+- Avoid animating layout-triggering properties (`top`, `left`, `width`, `height`) when an equivalent transform works.
+- Prevent layout shift and expensive reflow; apply `will-change` sparingly and only while actively animating.
 
-## Interaction feedback
+## Reduced motion and motion safety
 
-- Hover, focus-visible, active, loading, and state-transition motion should reinforce state changes.
-- Active buttons may use a subtle scale response such as `scale(0.98)` when appropriate.
-- Do not reanimate an entire dashboard after every small filter change.
-
-## Reduced motion
-
-Honor `prefers-reduced-motion`.
-
-Provide a reduced or immediate variant that preserves meaning and functionality.
-
-## Prohibited stylistic motion
-
-- Do not use ambient gradient animation.
-- Avoid motion that exists only to make an otherwise static page look "alive."
-- Do not add parallax or continuous motion without a clear task or communication benefit.
+- Honor `prefers-reduced-motion: reduce` with an immediate or substantially reduced variant that preserves meaning and full functionality.
+- Provide pause, stop or hide controls for applicable automatic movement, and a way to control nonessential auto-updates. Preserve progress text when removing a spinner.
+- Avoid gratuitous continuous motion, scroll-jacking, parallax, or decorative "look alive" loops without a clear task or communication benefit.
+- *(Note: aesthetic prohibitions such as no gradients belong to active visual-style skills like `minimalist-visual-style`, not motion safety.)*
 
 ## Review checklist
 
-Verify purpose, duration, easing, reduced-motion behavior, content availability, jank, layout stability, and interaction responsiveness.
+Verify purpose, duration/easing coherence, immediate content availability (no delayed-mount reveal or invisible focusable controls), capped stagger delay, clean interruption, no reanimation on routine updates, `prefers-reduced-motion` parity, compositor performance, and absence of gratuitous continuous motion.

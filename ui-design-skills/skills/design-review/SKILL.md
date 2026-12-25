@@ -1,218 +1,93 @@
 ---
 name: "design-review"
-description: "Runs a prioritized senior-level UI critique across hierarchy, spacing, grids, responsiveness, typography, geometry, iconography, motion, accessibility, component states, content, data visualization, and brand consistency. Returns concrete fixes ranked from blocking to polish."
+description: "Runs an evidence-based, prioritized senior UI/UX critique across composition, hierarchy, spacing, grids, responsiveness, typography, geometry, iconography, motion, accessibility, states, content, data visualization, and product visual-system consistency. Separates review-only from authorized fixes."
 ---
 
 # Design Review
 
-Run a specific, measurable craft critique rather than a generic checklist dump.
+Run a specific, evidence-backed craft and usability critique — never a generic checklist dump or unverified approval.
 
-## Review authority
+## Authority and precedence
 
-When the corresponding skills are installed, evaluate against them:
+Apply decisions in this order:
 
-- `layout-spacing`
-- `layout-grids`
-- `responsive-layout`
-- `typography-ui`
-- `component-geometry`
-- `iconography-ui`
-- `motion-ui`
-- `application-interface-design`
-- `analytics-chart-selection` when charts are present
-- `analytics-validation` when analytical correctness or interactions must be verified
-- `infographic-design` when explanatory infographics are present
-- `dashboard-storytelling` when dashboards are present
-- `data-visualization-design` when Tremor implementation is present
-- `minimalist-visual-style` only when that style is intended
+1. Hard constraints: safety, security, privacy, truthful data, and essential functional correctness.
+2. Explicit user requirements and applicable accessibility obligations; when a requirement conflicts with accessibility, data clarity, or core operability, surface the conflict explicitly and propose an accessible way to meet the user's goal rather than silently violating either.
+3. Task, analytical, and platform requirements necessary to complete the user's goal and preserve meaning.
+4. Established coherent product system or explicitly selected design language within the authorized scope, evaluated per subject (`preserve`, `improve within conventions`, `fill unresolved gap`, or `replace under explicit redesign authority`).
+5. Canonical subject-owner defaults for decisions still unresolved by levels 1–4.
+6. Optional aesthetic refinements consistent with the selected direction.
 
-Existing product requirements and explicit user decisions remain authoritative.
+- **Ownership vs. authority:** Subject ownership determines *which skill resolves an unresolved decision*; precedence determines *what existing constraints that decision must respect*.
+- **Explicit style selection:** An explicit user request sets the scope and design direction at level 2; a style skill supplies aesthetic guidance within that authorization.
+- **Color ownership:** No skill imposes a product hue palette or forces light/dark mode. Color choices belong to the user, product, or project.
 
-Color choices belong to the user/product/project. Review contrast, consistency, semantics, and accessibility without imposing a palette.
+## Evaluate against the effective system (no duplicated numeric authority)
 
-## Visual hierarchy
+Review the **effective system** resolved by the product and the applicable canonical owners (`layout-spacing`, `layout-grids`, `responsive-layout`, `typography-ui`, `component-geometry`, `iconography-ui`, `motion-ui`, `application-interface-design`, plus `analytics-chart-selection` / `dashboard-storytelling` / `data-visualization-design` / `analytics-validation` / `infographic-design` / `minimalist-visual-style` / `material-design-3-ui` when applicable). Do **not** penalize a coherent, accessible product system merely for differing from fallback defaults.
 
-- One clear focal point and obvious primary action where applicable.
-- Scan path follows importance.
-- Grouping follows proximity and task relationships.
-- Important content has appropriate spatial and visual weight.
+## Independent rendered observation first (`Composition-to-Render Comparison`)
 
-## Spacing and whitespace
+When rendered output is available, defeat confirmation bias by observing **before** comparing against the stated design intent:
+1. State what visually dominates the opening viewport, which action appears primary, what reading order emerges, and what competes for attention.
+2. Compare those observations against the user's real task and intended composition.
+3. Answer the five positive craft questions using visible evidence.
 
-- Grouping and hierarchy follow `layout-spacing` or the project's existing scale.
-- Repeated patterns have coherent rhythm.
-- Optical exceptions are intentional.
-- Flag unexplained one-off spacing values when they break the system.
+   1. Can the intended user recognize the task and next action?
+   2. Does the opening viewport show the information needed to act?
+   3. Which choices express the product's character and conventions?
+   4. What decision, action or orientation does each major region support?
+   5. Would swapping in unrelated content expose a generic structure that obscures this task? Standard layouts are appropriate when the task is standard.
 
-## Grid and alignment
+Repeat at representative widths and states. For example, if a summary dominates a triage screen and the first overdue incident is outside the viewport, record the mismatch even when the source places the queue first in the main region. Without a render mark the visual comparison `Unverified`.
 
-- Major regions align to shared columns, edges, or baselines.
-- Gutters and margins are internally consistent.
-- Asymmetrical compositions remain structurally aligned.
-- No near-miss alignment.
-- Content width fits the task.
+## Evidence statuses, methods, and verification modes
 
-## Responsiveness
+Assign every material finding/check one of four statuses:
+- **`Verified`** — supported by sufficient evidence for the claim.
+- **`Failed`** — concrete defect observed.
+- **`Unverified`** — required evidence unavailable (tool, environment, data, or permission).
+- **`Inapplicable`** — does not apply (state reason when material).
 
-- No accidental horizontal page scroll, clipping, or overlap.
-- Intentional horizontal scrolling for dense tables/charts is acceptable when clearly contained and accessible.
-- Responsive changes use reposition, resize, reflow, show/hide, or re-architect intentionally.
-- Essential content/actions remain available.
-- Test common widths across approximately `320px–1920px+` where supported.
+Pair each status with its **evidence method**: `Source/spec inspection`, `Rendered visual observation`, `Interactive runtime exercise`, `Automated test`, `Manual accessibility assessment`, or `Independent source-data reconciliation`. Respect minimum credibility (e.g., source inspection alone cannot mark rendered balance, keyboard operation, or chart accuracy `Verified`).
 
-## Typography
+Minimum evidence depends on the claim. Inspect declarations in source, composition in a render, journeys and focus transitions in a runtime or equivalent behavioral test, announcements with assistive technology and metrics against independent source calculations. Record state, viewport, theme or input method when relevant. For missing evidence name the method still needed. One screenshot supports only the visible state.
 
-- Font roles match `typography-ui` unless the user explicitly chose otherwise.
-- Limited, distinct type scale.
-- Display line-height approximately `1.0–1.2`; body approximately `1.4–1.6` when suitable.
-- Body measure roughly `45–75` characters where applicable.
-- Headline wrapping, numeral alignment, and weights are deliberate.
+Match execution to one of 5 **verification modes**: `Design-only`, `Static review`, `Local/isolated implementation`, `Authorized runtime workflow`, `Restricted production observation`. Never execute destructive/irreversible production actions or expose sensitive records/identifiers/screenshots (use synthetic/sanitized fixtures and redaction).
 
-## Component geometry
+## Core review dimensions
 
-Unless the user explicitly chose another system, verify:
-
-- `16px` large-container radius;
-- `12px` medium/default card radius;
-- `8px` nested/button radius;
-- `4px` small/tag radius;
-- coherent borders and control heights;
-- adequate touch targets.
-
-## Iconography
-
-- One coherent family.
-- Consistent weight, size, and optical alignment.
-- Ambiguous icons have labels.
-- Functional icons are accessible.
-
-## Motion
-
-- Routine transitions approximately `150–250ms`.
-- Larger/entrance transitions approximately `300–500ms`.
-- Motion has a purpose and does not delay content.
-- Reduced-motion behavior exists.
-- No layout shift, jank, or blocking animation.
-
-## Project-defined color and contrast
-
-- Do not impose hues or a palette.
-- Verify WCAG AA contrast: body text at least `4.5:1`; large text and essential UI/icon boundaries at least `3:1` where applicable.
-- Do not rely on color alone for meaning.
-- Disabled and placeholder states remain distinguishable without appearing active.
-
-## Component states and accessibility
-
-- Interactive elements have appropriate hover, focus-visible, active, disabled, and loading states.
-- Loading, empty, error, and success states are designed where applicable.
-- Semantic HTML precedes ARIA.
-- Form labels/errors are correctly associated.
-- Full keyboard operation and visible focus work.
-- Zoom, text expansion, and reduced motion are supported.
-
-## Content and copy
-
-- Headlines are specific and scannable.
-- CTA labels describe the action.
-- Microcopy guides without clutter.
-- UI state copy is truthful.
-
-## Analytical charts
-
-When charts exist, review chart choice and craft against `analytics-chart-selection`:
-
-- the intended analytical question is clear;
-- chart type fits the question and data shape;
-- baselines, sorting, periods, aggregation, and missing values are honest;
-- axes, data labels, legends, tooltips, annotations, and precision are appropriate;
-- the chart is not more complex than the question requires;
-- responsive behavior preserves interpretation.
-
-When Tremor is used, also review implementation against `data-visualization-design`:
-
-- installed component APIs were respected;
-- values shown in geometry, axes, tooltips, and detail representations agree;
-- interaction callbacks and state are implemented predictably;
-- loading, empty, stale, and error states work;
-- accessibility alternatives exist when needed.
-
-## Dashboard storytelling
-
-When reviewing a dashboard, also evaluate against `dashboard-storytelling`:
-
-- the first viewport establishes the 50,000-foot state;
-- the narrative progresses from status to trend to drivers/segments to exceptions/detail as appropriate;
-- each visual answers a distinct useful question;
-- global versus local filter scope is clear;
-- parameter use is distinct from filtering;
-- cross-filter, cross-highlight, drill-down, drill-through, and navigation behavior is intentional;
-- active selections are visible and resettable;
-- the interaction model does not produce surprising or circular state changes.
-
-
-
-## Analytical correctness
-
-When analytical correctness is in scope, use `analytics-validation`.
-
-Design review must not infer numerical correctness from appearance.
-
-Require validation evidence for:
-- source reconciliation of critical KPIs/charts;
-- same-metric consistency across visuals;
-- filter results;
-- cross-filter/cross-highlight actions;
-- parameter switches;
-- drill paths;
-- reset behavior.
-
-A visually polished dashboard with incorrect or unreconciled values is a blocking failure.
-
-
-## Infographics
-
-When an infographic is present, review against `infographic-design`:
-
-- an infographic is the correct communication form;
-- information structure matches the message;
-- sequence, hierarchy, comparison, or relationship is immediately understandable;
-- text remains concise;
-- icons are meaningful and consistent;
-- visual styling matches the product rather than AntV defaults;
-- narrow layouts preserve reading order;
-- essential meaning has an accessible semantic equivalent;
-- a chart/table/prose/technical diagram would not communicate the content more directly.
-
+- **Task clarity, hierarchy & AI failure modes:** focal point, scan order, action emphasis, task-fit archetype, absence of card-itis, badge clutter, fake metrics, dead controls, or marketing heroes inside operational tools.
+- **Layout, spacing, grids & responsiveness:** grouping/rhythm, alignment (no near-miss edges), intrinsic/track overflow, no accidental page scroll, intentional contained dense scroll, breakpoint boundaries, short heights, RTL/long content, state continuity across resize.
+- **Typography, geometry, icons & motion:** effective system coherence, loaded fonts/optical sizing, measure/wrapping/numerals, radii/concentric corners/pill rule, hit target bounds & focus clearance, single icon family & RTL mirroring, immediate content availability (no delayed-mount reveals), interruption & reduced motion.
+- **Color, contrast & accessibility:** supported themes checked independently (`≥4.5:1` normal text, `≥3:1` large/essential UI), non-color status cues, modal vs. nonmodal focus contracts, WCAG 2.2 (`2.4.11`, `2.5.7`, `2.5.8`, `3.3.7`, `3.3.8`), zoom/text scaling, `forced-colors`, honest automated-vs-manual limits.
+- **States, content & workflows:** loading, first-use/no-results/no-permission empty, error recovery preserving input, dirty/uncertain states, realistic copy, outcome-oriented CTAs.
+- **Analytical charts, dashboards, infographics & correctness:** defer craft rules to owners. **Do not infer numerical accuracy from appearance.** Keep `analytics-validation` outcomes alongside UI evidence. Report material `Known discrepancy` items first, then critical `Blocked` checks, then `Partially validated` coverage. Include other exceptions and remaining gaps. Claim overall `Validated` only when every required check reconciles. Accepted discrepancies remain discrepancies. Missing source evidence permits a visual-only review.
 
 ## Report format
 
-Group findings by severity, most important first. Lead with the few that matter.
+Rank by impact on the task. A blocked journey, data loss or misleading decision is Blocking. Recoverable friction or a major accessibility obstacle is Important unless it prevents completion. Reserve Polish for details that leave meaning and operation intact.
 
-For each finding provide:
-
-- **What:** exact issue and element.
-- **Why:** one-line usability, accessibility, or craft reason.
-- **Fix:** concrete change, preferably a token or exact value when objective.
-
-Severity:
-
-- **Blocking:** broken, inaccessible, fails required standards, or unusable on a target layout.
-- **Important:** materially harms hierarchy, readability, usability, responsiveness, or consistency.
-- **Polish:** refinement that improves craft without blocking use.
+Group findings by severity (`Blocking`, `Important`, `Polish`), leading with what matters most. For each finding give **What**, **Why**, **Evidence** (status + method), and **Fix** (concrete value/token/action).
 
 End with:
+- **Substantiated strengths** — list **only** strengths supported by direct evidence (no mandatory quota or generic praise).
+- **Highest-leverage change** — the single highest-impact next fix.
+- **Unverified / remaining limitations** — honest disclosure of checks not performed or tools unavailable (e.g., *Implementation completed; verification partial; assistive-technology check unverified*).
 
-- **Strengths:** 2–4 things done well.
-- **Highest-leverage change:** the single most useful next fix.
+## Review-only vs. authorized fixes
 
-## Applying fixes
+Default to review-only unless asked to apply changes. When authorized to fix: apply clear, safe defects directly (spacing, contrast, focus, labels, semantic structure, radius consistency, reduced motion, clipping, broken states), keep subjective/structural redesigns as recommendations unless authorized, and **reinspect** every fixed issue before marking it `Verified`.
 
-When asked to apply changes:
+## Decision-triggered reference routing
 
-- automatically apply clear, safe findings such as spacing-token corrections, radius consistency, contrast, focus states, reduced-motion support, semantic structure, labels, and alt text;
-- leave subjective or structural redesigns as recommendations unless the user asked for redesign;
-- re-verify measurable values after editing.
+Consult references and companions non-recursively — load only what the active decision requires; revisit an owner if new evidence or defects change the decision:
+
+| Trigger | Read / Consult | Required result | Fallback when unavailable |
+|---|---|---|---|
+| Full critique, evidence matrix, 5 positive craft questions, AI failure-mode catalog, or report formatting example | `references/verification-and-failure-modes.md` | Minimum-credibility evidence mapping and concrete symptom→fix report | Apply statuses, methods, and report format inline above |
+| Checking specific subject rules or analytical correctness | Relevant owner (`layout-spacing` … `analytics-validation`, `material-design-3-ui`) | Findings grounded in effective system authority | Flag unconsulted specialist rules honestly |
 
 ## Provenance
 
-Refactored from the supplied `superfuture-design-review` skill, which credited the original design-review skill at https://crit.officialjp.com.
+Refactored from the supplied `superfuture-design-review` skill (originally crediting https://crit.officialjp.com).

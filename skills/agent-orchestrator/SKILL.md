@@ -14,9 +14,9 @@ Before launching workers, extract from the user's request:
 2. **Orchestration behavior:** exact workflow requested (e.g., collaborative planning over N rounds, multi-round debate until consensus, parallel independent council, builder + reviewer loop, sharded implementation, or custom rules).
 3. **Model & effort per agent:** exact `--model` (and optional `--effort`: `low`, `medium`, `high`, `xhigh`, `max`) requested for each role.
    - Omit `--model` only when the user leaves it unspecified (uses that CLI's default). For Claude workers, `dispatch.py` still resolves a family set in Claude Code's settings (for example `opus[1m]`) to the newest model.
-   - **Always use the newest model in the requested family.** When the user names a family ("Opus", "Sonnet", "Fable", "Haiku", "Astra", "Neon"), pass the bare family name, such as `--model opus`, not a versioned ID from memory. `dispatch.py` resolves it each turn to the newest model that CLI lists, so a new release (for example Opus 5.6) is used as soon as it ships. The result reports `model_requested` and the `model` that ran.
+   - **Always use the newest model in the requested family.** When the user names a family ("Opus", "Sonnet", "Fable", "Haiku", "Astra", "Neon"), pass the bare family name, such as `--model opus`, not a versioned ID from memory. `dispatch.py` resolves it each turn to the newest model that CLI lists, so a new release (for example Opus 5.6) is used as soon as it ships. The result reports `model_requested` and the `model` sent to the CLI. Inspect `model_resolution` and `model_observed` separately. A missing catalog may leave an alias unresolved.
    - Pass a full versioned ID, or add `--exact-model`, only when the user asks for that exact version. Full IDs are never changed.
-   - **Never silently substitute or downgrade a requested model.** If a CLI rejects a model ID, stop and report the exact error. Run `--list-models <agent>` to see each family's newest model.
+   - **Never silently substitute or downgrade a requested model.** If a CLI rejects a model ID, stop and report the sanitized failure. Run `--list-models <agent>` to see each family's newest model.
 4. **Permission mode:** default to `readonly` for planning, reviews, and debates; use `write` (or `auto` if requested) only when the worker is explicitly asked to edit files or run mutating commands.
 
 If target agent(s), orchestration behavior, or a requested model is missing or ambiguous, ask the user before spawning workers. Collaborative planning has its own defaults (see its guide), so ask there only when the objective is unclear.
@@ -27,14 +27,14 @@ Always invoke headless agents through `scripts/dispatch.py` located alongside th
 
 ### Probe Installed CLIs & Models
 ```powershell
-python ~/.agents/skills/agent-orchestrator/scripts/dispatch.py --check
-python ~/.agents/skills/agent-orchestrator/scripts/dispatch.py --list-models claude   # or codex, agy: models + newest per family
-python ~/.agents/skills/agent-orchestrator/scripts/dispatch.py --codex-status   # Codex Switch profiles + usage
+python -B "$HOME/.agents/skills/agent-orchestrator/scripts/dispatch.py" --check
+python -B "$HOME/.agents/skills/agent-orchestrator/scripts/dispatch.py" --list-models claude   # or codex, agy: models + newest per family
+python -B "$HOME/.agents/skills/agent-orchestrator/scripts/dispatch.py" --codex-status   # Codex Switch profiles + usage
 ```
 
 ### Start a Headless Worker Turn
 ```powershell
-python ~/.agents/skills/agent-orchestrator/scripts/dispatch.py `
+python -B "$HOME/.agents/skills/agent-orchestrator/scripts/dispatch.py" `
   --agent codex `
   --mode readonly `
   --model "<family-or-exact-id-if-specified>" `
@@ -50,7 +50,7 @@ python ~/.agents/skills/agent-orchestrator/scripts/dispatch.py `
 ### Resume a Multi-Turn Session
 Pass `--resume <session_id>` from the previous turn's JSON output so the worker keeps full context across rounds:
 ```powershell
-python ~/.agents/skills/agent-orchestrator/scripts/dispatch.py `
+python -B "$HOME/.agents/skills/agent-orchestrator/scripts/dispatch.py" `
   --agent codex `
   --mode readonly `
   --model "<same-model>" `
@@ -63,32 +63,20 @@ python ~/.agents/skills/agent-orchestrator/scripts/dispatch.py `
 ### Parallel Fan-Out
 Launch multiple `dispatch.py` commands concurrently (background shell commands or parallel tool calls) with separate `--prompt-file` and `--out` paths. If two workers use `--mode write`, assign strictly disjoint files or separate git worktrees (`--cwd <worktree>`).
 
-### Codex Usage Limits: Rotate Codex Switch Profiles (VS Code only)
+### Separate worker permissions, artifacts and account changes
 
-Applies only when the session runs inside VS Code **and** the Codex Switch extension (`woozy-masta.codex-switch`) is installed. Run `dispatch.py --codex-status` once at the start: if `codex_switch_available` is `false`, skip this section.
+1. **Worker permissions.** `--mode readonly` asks the provider to restrict tools. Repeat the compact safety instructions every round, including resumes. Never pair readonly with `--allow-dangerous`.
+2. **Dispatcher artifacts.** Authorize `--out` separately. The dispatcher publishes a validated reply atomically. For `output_publish_failed`, use the returned `reply` and do not rerun completed work. Ordinary Codex turns use private temporary output and persistent coordination files.
+3. **Account management.** Without explicit authorization, omit rotation. `--codex-profile NAME` verifies the unique saved remoteFiles identity after admission and before execution without switching. It conflicts with `--auto-switch`. Use `--codex-status` for live active usage and cached estimates for other profiles. Unknown live usage cannot justify rotation or readiness.
 
-Goal: keep Codex workers building until **every** saved profile is out of usage, then wait for the earliest reset and keep going.
+For a turn without dispatcher output files or new coordination artifacts, use `--mode readonly --strict-readonly` and consume `reply` in memory. Omit `--out`, rotation and dangerous flags. Codex needs existing coordination files. Strict mode cannot suppress provider session logging, token refresh, hooks or external tool effects. If literal zero state changes are required, use an independently isolated environment or do not launch.
 
-1. **Check usage** with `--codex-status`. The active profile is read live; the others come from the extension's cache (see `age_sec`). A profile is `exhausted` when its 5-hour or weekly window is at 100%.
-2. **Run Codex turns with `--auto-switch`.** On a usage-limit failure, the dispatcher:
-   - switches to the saved profile with the most usage left,
-   - resumes the same thread with a "check `git status`, then continue" prompt (if the resume fails, it starts a fresh session with a handoff prompt), and
-   - when no profile has usage, waits until the earliest reset plus 60 s (capped by `--max-wait`, default 6 h), then continues.
-   The JSON result has a `codex_switch` event log. Long waits block, so run auto-switch dispatches as background commands.
-3. **Manual steps when needed:**
-   - `--codex-switch best|next|<profile name>` switches profiles.
-   - `--codex-wait` blocks until a profile has usage, switching to it when possible.
-4. **Terminal switching needs `codexSwitch.storageMode = remoteFiles`.**
-   - With the default (`auto`/`secretStorage` locally), tokens live in VS Code SecretStorage. The dispatcher can read usage and wait, but it cannot switch accounts.
-   - In that case, auto-switch and `--codex-wait` return `error_kind: "usage_limit_manual_switch"` (with `profile_with_usage`) as soon as another profile has usage. Ask the user to click the Codex Switch status-bar item, then re-run the turn with `--resume <session_id>`.
-   - Before asking for that click, write the orchestration state to a file in the workspace: task, round, worker session IDs, and files touched. If `codexSwitch.reloadWindowAfterProfileSwitch` is on, a status-bar switch restarts the VS Code extension host, which can end an extension-hosted agent session, so the next session must be able to pick up from that file. Switching from the terminal (in remoteFiles mode) does not trigger that restart.
-   - To enable terminal switching, the user does this once: *Codex Switch: Export Settings* → set `codexSwitch.storageMode` to `remoteFiles` (this restarts the extension host) → *Codex Switch: Import Settings*. Tokens are then stored as plaintext files under `~/.codex-switch/`. Never change that setting or move tokens on the user's behalf.
+### Authorized Codex account management
 
-Rules:
-- Switch only between turns, and only from the orchestrator. Parallel Codex workers share one account, so one switch moves all of them. Concurrent `--auto-switch` dispatches serialize through a lock and do not flip-flop.
-- Never run `codex logout` or `codex login` to change accounts. Never redeem `reset_credits_available` (free limit resets) unless the user asks.
-- Never print or copy `auth.json` or the profile token files. Report profiles by display name only.
-- This rotation applies to Codex **workers**. A Codex orchestrator session that is itself out of usage cannot rotate itself mid-turn.
+- `--codex-switch best|next|NAME` changes credentials. **`--codex-wait` can also change credentials** while waiting. `--force-switch` is a compatibility flag with all safety checks intact. Never run login/logout, move tokens, change storage settings or redeem credits on someone else's behalf.
+- Only opt into `--auto-switch` when authorized to rotate and resume. It may switch before attempt one. Terminal rotation requires the VS Code session, extension, supported local context and `remoteFiles` storage. These profiles contain plaintext secrets. SecretStorage can require a manual status-bar switch. Report `profile_with_usage` and preserve the handoff only where authorized. A window reload may interrupt the orchestrator.
+- The dispatcher caps retries at nine worker attempts, eight rotation requests including preflight and no-ops, one confirmed session-unavailable fallback and six hours of cumulative quota waiting by default. `--max-wait 0` disables quota sleeping. A write or auto turn requires evidence of pre-execution failure for replay. Missing session evidence on quota, uncertain side effects, unconfirmed termination or uncertain replacement require investigation.
+- Up to eight cooperating workers share a credential home. A switch waits for all slots. Independent writers can race the final credential check and replacement. Dispatcher crashes can release locks while descendants survive. Check the [CLI reference](references/cli-reference.md) before recovering.
 
 ## Step 3: Orchestration Patterns & Convergence
 
@@ -111,4 +99,4 @@ Rules:
 - **Anti-recursion clause:** Include in every worker prompt: *"You are a headless worker invoked by an orchestrator. Complete only your assigned turn; do not spawn nested orchestrator sessions unless explicitly instructed."*
 - **Permission safety:** Keep `--mode readonly` by default. Never pass `--allow-dangerous` unless the user explicitly asks to bypass permission/sandbox prompts.
 - **Prompt hygiene:** Write long prompts to a temp or scratch file (`--prompt-file`), never pass credentials or secrets via CLI flags, and inspect `--out` / `reply` before acting on worker claims.
-- For raw CLI flags (`codex exec`, `claude -p`, `agy -p`) and parsing details, see [references/cli-reference.md](references/cli-reference.md).
+- For raw CLI flags (`codex exec`, `claude -p`, `agy --output-format json`) and parsing details, see [references/cli-reference.md](references/cli-reference.md).

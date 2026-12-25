@@ -1,166 +1,112 @@
 ---
 name: "application-interface-design"
-description: "Designs and implements production application UX: navigation, forms, tables, lists, dialogs, drawers, popovers, feedback, loading/empty/error states, semantics, keyboard behavior, and daisyUI/Tailwind implementation. Use for application screens and workflows."
-compatibility: "Intended primarily for Tailwind CSS and daisyUI projects; verify installed versions and project conventions before editing."
+description: "Framework-neutral entry point for designing, implementing, and redesigning people-centric application interfaces: task-first composition, navigation, forms and recovery, tables/lists, overlays and focus, universal states, semantic color/surface discipline, accessibility, content integrity, and evidence-based verification. Supports Tailwind CSS/daisyUI via a bundled adapter."
+compatibility: "Framework-neutral core. Loads references/tailwind-daisyui.md only when Tailwind CSS or daisyUI is present or requested."
 ---
 
 # Application Interface Design
 
-Create application interfaces that optimize comprehension, task completion, and robustness rather than decoration.
+Create people-centric, modern, resilient application interfaces that work on the first user-facing pass — optimizing comprehension, task completion, and visual craft rather than decoration or boilerplate.
 
-## Precedence
+This is the **coordinating entry skill** for application UI creation and substantive redesign. It contains enough universal guardrails to work cleanly even when companion skills are not installed.
 
-Apply these rules in order:
+## Authority and precedence
 
-1. Explicit user requirements.
-2. Accessibility, platform behavior, and functional correctness.
-3. A coherent existing product or design system, except where another installed subject skill explicitly owns the decision.
-4. This skill's defaults.
+Apply decisions in this order:
 
-Color choices belong to the user, product, or project. Do not invent a product palette, accent hue, surface palette, or light/dark theme requirement.
+1. Hard constraints: safety, security, privacy, truthful data, and essential functional correctness.
+2. Explicit user requirements and applicable accessibility obligations; when a requirement conflicts with accessibility, data clarity, or core operability, surface the conflict explicitly and propose an accessible way to meet the user's goal rather than silently violating either.
+3. Task, analytical, and platform requirements necessary to complete the user's goal and preserve meaning.
+4. Established coherent product system or explicitly selected design language within the authorized scope, evaluated per subject (`preserve`, `improve within conventions`, `fill unresolved gap`, or `replace under explicit redesign authority`).
+5. Canonical subject-owner defaults for decisions still unresolved by levels 1–4.
+6. Optional aesthetic refinements consistent with the selected direction.
 
+- **Ownership vs. authority:** Subject ownership determines *which skill resolves an unresolved decision*; precedence determines *what existing constraints that decision must respect*.
+- **Explicit style selection:** An explicit user request sets the scope and design direction at level 2; a style skill supplies aesthetic guidance within that authorization.
+- **Color ownership:** No skill imposes a product hue palette or forces light/dark mode. Color choices belong to the user, product, or project.
 
-## Use companion foundations
+## Choose an execution mode first
 
-When available, defer subject decisions to:
+Scale effort proportionally to the task — never run a full redesign ceremony for a tiny fix:
 
-- `layout-spacing` for spacing and whitespace;
-- `layout-grids` for grid structure and alignment;
-- `responsive-layout` for breakpoint behavior;
-- `typography-ui` for fonts and type hierarchy;
-- `component-geometry` for radii, borders, hit targets, and component sizing;
-- `iconography-ui` for icon systems;
-- `motion-ui` for animation.
+| Mode | When to use | Workflow required |
+|---|---|---|
+| **Focused adjustment** | Small isolated edit (spacing, label, icon, single control, bug fix) | Inspect affected context → consult relevant owner → implement → verify affected states/regressions |
+| **Screen or workflow** | New screen, feature workflow, or meaningful single-screen redesign | Run the full 7-step design-first workflow below |
+| **Product / multi-screen redesign** | Multi-screen app, shell/IA overhaul, or new design system foundation | 7-step workflow + cross-screen IA, navigation continuity, shared primitive governance, and multi-screen journey checks |
 
-If no coherent product visual language exists, `minimalist-visual-style` may provide the aesthetic layer.
+## Seven-step design-first workflow (Screen / Product modes)
 
-## Start with context
+1. **Understand the product, user & task:** inspect repo stack, package versions, tokens, existing components, and representative screens. Identify the user role, situation/urgency, primary task, and most costly error. Disclose material assumptions without turning routine requests into questionnaires.
+2. **Define interaction & recovery architecture:** map destinations vs. actions vs. view switches, immediate vs. transactional saves, validation/error recovery, undo vs. confirmation, overlay modality, and edge/empty/permission/offline states.
+3. **Form a concise Testable Composition Hypothesis (internal):** before coding, write down:
+   - user, situation, primary action, and costly error;
+   - exact first-impression element dominating the opening viewport;
+   - illustrative next 2–3 reading/interaction destinations (fewer for simple screens);
+   - spatial priority (which region gets space, which stays subordinate, and why);
+   - density tied to task frequency and input conditions;
+   - product character grounded in brand/content/audience evidence;
+   - purposeful craft details *where warranted* (conditional — never a decorative quota);
+   - plausible competing distraction worth omitting (optional — not an artificial requirement);
+   - observable success check for rendered inspection.
+4. **Resolve the design system per subject:** classify each subject (`preserve`, `improve within conventions`, `fill unresolved gap`, or `replace under explicit redesign authority`) and map semantic color/surface roles (never assume an uncustomized starter template is a coherent brand).
+5. **Implement real workflows & complete states:** reuse canonical primitives, keep markup semantic, wire real working controls, and build complete states using realistic domain-appropriate copy.
+6. **Observe, compare, correct & reinspect (`Composition-to-Render Comparison`):** where runtime/browser tools are available and safe, render representative states/widths/themes; **first** describe what the rendered UI actually emphasizes, which action looks primary, what reading order appears, and what competes for attention — **then** compare against your hypothesis and user task. Exercise primary journey, keyboard/focus, and failure recovery; fix material defects and reinspect before delivering.
+7. **Report proportionately:** state what changed, what was verified (with evidence method), material assumptions, and any unverified checks or limitations.
 
-Before changing UI:
+For a substantive screen, make the success check falsifiable. For example, a dispatcher should see the oldest overdue job, its assignee and the next action together before historical totals. Check both a crowded queue and a no-match state at narrow and wide widths. Adjust emphasis, grouping or order when the rendered result contradicts the task.
 
-1. Inspect layout, theme configuration, component patterns, breakpoints, and package versions.
-2. Reuse established primitives and semantic tokens when sound.
-3. Identify the primary user goal, primary action, information hierarchy, and important states.
-4. Preserve business logic, accessibility, framework behavior, and data semantics.
+## Inline universal guardrails (standalone baseline)
 
-## Visual hierarchy
+### Modal vs. nonmodal focus contracts
 
-- Give every screen one clear primary purpose and usually one dominant action.
-- Keep secondary actions quieter than primary actions.
-- Use destructive treatment only for destructive actions.
-- Group controls according to task relationships.
-- Avoid making every piece of information look equally important.
+Never apply blanket focus trapping to every overlay:
 
-## daisyUI and Tailwind
+| Overlay pattern | Background | Focus & dismissal contract |
+|---|---|---|
+| **Modal dialog / modal drawer** | Inert | Set initial focus inside, contain focus, dismiss on `Escape` (when safe), restore focus to trigger |
+| **Persistent nonmodal pane** | Interactive | Do **not** trap focus; keep logical tab flow between pane and main page |
+| **Anchored popover / disclosure** | Reachable | No trap. Auto popovers support Escape and light dismissal. Preserve new outside focus. Inline disclosures toggle in place. |
+| **Menu (`role="menu"`)** | Triggered list | Arrow-key roving focus, `Enter`/`Space` activate, `Escape` closes and returns to trigger |
+| **Tooltip** | Non-blocking | Show on hover **and** focus-visible; never hold essential instructions or interactive controls |
 
-- Prefer daisyUI components and semantic modifiers when they meet the need.
-- Verify syntax against the installed daisyUI version.
-- Extend with Tailwind utilities rather than recreating standard components unnecessarily.
-- Keep class strings understandable and extract repeated compositions when repetition becomes meaningful.
-- When using daisyUI, use the project's semantic tokens instead of hard-coded product colors.
-- Validate every theme the project actually supports. Do not impose light or dark mode.
+### Universal state & recovery model
 
-## Component architecture and reuse
+Cover relevant states distinctly: `loading` (reserved dimensions, no jarring jump), `first-use empty` (value + next action), `no filter results` (active filters + Clear), `no permission` (why + next step), `error` (what/why/recovery, preserving user input), `success` (near-trigger or non-blocking confirmation), `disabled` (explain prerequisites when unclear), `dirty/unsaved` protection, and `uncertain/timeout` (check status before blind retry).
 
-Optimize for the smallest coherent component system that makes app-wide UI changes safe and fast.
+### Universal content integrity & anti-AI-slop rules
 
-- Audit the existing component layer before creating anything. Reuse or extend a suitable primitive rather than adding a near-duplicate.
-- Put broadly reused appearance and interaction behavior in the application's established UI component layer. If the repository has a shared design-system package, place product-agnostic primitives there only when its ownership, consumers, and release model support the change.
-- Keep page-specific compositions close to the feature. Promote them only after a stable pattern appears in multiple places or centralization provides a clear maintenance benefit.
-- Prefer a small component with explicit variants, slots, or composition over several components that differ only in classes, size, icon placement, or minor markup.
-- Centralize visual decisions in semantic tokens, theme configuration, component variants, and shared primitives. Avoid repeating long utility-class recipes across pages when a single change should update the whole app.
-- Use one canonical primitive for each common role, such as button, field, card, dialog, banner, badge, and empty state. Consolidate competing implementations when it can be done safely within scope.
-- Keep component APIs narrow and semantic. Do not expose arbitrary styling knobs merely to accommodate one screen; prefer composition and well-named variants.
-- Preserve accessibility, behavior, and state handling inside the shared primitive so consumers do not reimplement them.
-- Avoid premature abstraction. Similar-looking elements with different semantics or behavior do not have to share a component.
-- Do not create pass-through wrappers that add no meaningful behavior, policy, or stable styling contract.
-- When modifying a repeated pattern, update its canonical primitive or token first and migrate consumers when practical instead of applying page-by-page patches.
-- Prefer composition, slots, and small focused primitives over a universal component with many unrelated boolean props.
-- Separate reusable behavior and semantics from feature-specific data fetching, permissions, routing, and business rules.
-- Keep dependency direction one-way: feature components may consume shared UI primitives; shared primitives must not depend on feature modules.
-- Use semantic variant names such as `primary`, `danger`, `compact`, or `quiet` rather than page names or raw visual descriptions that leak implementation details.
-- Keep variants finite and intentional. If every consumer requires a unique variant, reconsider the primitive boundary or the underlying token system.
-- Preserve native HTML behavior and support refs, names, IDs, form attributes, keyboard input, and assistive technology when wrapping native controls.
-- Treat responsive behavior as part of the component contract only when it is intrinsic to that component. Keep page-layout decisions with the page or layout primitive.
-- Add or update focused tests and usage examples for shared primitives when the repository already maintains them, especially for keyboard behavior, state transitions, and variants.
-- Make breaking shared-component changes deliberately: inspect consumers, preserve compatibility when inexpensive, and migrate all affected call sites within the authorized scope.
+These apply to **every** interface (not only minimalist ones):
+- Use supplied content or clearly labeled synthetic fixtures for previews. Keep generic filler, fabricated activity and invented KPI deltas out of production. Preserve legitimate records and show honest unavailable states.
+- Avoid AI-copy clichés (`Elevate`, `Seamless`, `Unleash`, `Next-Gen`, `Game-changer`, `Delve`); write specific, outcome-oriented labels (`Save changes`, not `Submit`).
+- Do not insert a marketing hero or decorative KPI row into an operational workspace, wrap every section in a bordered card, scatter decorative badges/tinted icon boxes, hide essential actions behind hover only, or ship dead prominent controls.
+- Keep visible labels on form fields (placeholders are hints, not labels) and never communicate status or selection through color alone.
 
-Before adding a new reusable component, answer:
+### Semantic color, surface & theme discipline (palette-agnostic)
 
-1. Does an existing primitive or variant already cover this need?
-2. Will centralizing it remove meaningful duplication or enable a likely app-wide change?
-3. Is its API based on stable semantics rather than the needs of one page?
-4. Can the existing component count be reduced by extending or consolidating instead?
+Use semantic roles (`canvas`, `surface`, `foreground`, `muted`, `border`, `focus`, `primary/secondary/destructive action`, `status`) and verify WCAG AA contrast (`4.5:1` normal text, `3:1` large/essential UI) independently in **every** supported light/dark theme. When starting truly greenfield with no palette: reuse supplied brand assets → else framework/platform semantic defaults → else provisional accessible system-derived semantic roles (no invented brand hues or forced theme mode) → disclose missing identity if material → bespoke palette only if delegated.
 
-Do not optimize for the lowest possible file count. Optimize for the fewest clear, stable concepts: enough reuse for global consistency, enough locality for feature code to remain understandable.
+## Decision-triggered routing & non-recursive consultation
 
-## Navigation
+Consult each relevant owner when its decision becomes applicable. Reuse resolved decisions and avoid recursive or redundant loading. **Revisit an owner** when new evidence, changed scope, or an observed defect materially changes the decision.
 
-- Make current location unmistakable without overpowering content.
-- Keep top-level navigation short and stable.
-- Move infrequent actions into a clearly labeled overflow menu.
-- Preserve access to essential destinations at narrow widths.
+| Trigger | Read / Consult | Required result | Standalone fallback |
+|---|---|---|---|
+| Navigation, consequential forms, 7-state recovery, dense tables/lists, or detailed overlay keyboard behavior | `references/workflows-and-patterns.md` | Complete interaction, recovery, selection-scope, and keyboard spec | Apply modal/state guardrails inline above |
+| WCAG 2.2 criteria, `dvh`/`svh`, `min-inline-size: 0`, popover clipping, `z-index`, sticky focus offset, RTL, state continuity, or performance | `references/accessibility-and-resilience.md` | Resilient DOM/CSS, accessible widgets, single source of state | Semantic HTML, logical properties, no blind `overflow: hidden` |
+| New screen/redesign needing visual direction, paired archetypes, semantic color/surface layering, or shared component architecture | `references/visual-direction-and-components.md` | Testable hypothesis, per-subject classification, canonical primitive reuse | Keep single primary focal area, semantic roles, minimal primitives |
+| Project uses or requests Tailwind CSS / daisyUI | `references/tailwind-daisyui.md` | Independently verified version syntax, semantic tokens, clean extraction | Inspect `package.json`/CSS config and use project semantic tokens |
+| Spacing/density, grid/alignment, responsive adaptation, type, radii/targets, icons, or motion | `layout-spacing`, `layout-grids`, `responsive-layout`, `typography-ui`, `component-geometry`, `iconography-ui`, `motion-ui` | Unresolved defaults resolved by canonical owner without overriding level 4 | Preserve coherent project conventions; keep clean alignment/readability |
+| Explicit editorial-minimalist style request or greenfield minimalist choice | `minimalist-visual-style` | Flat, quiet, no-gradient editorial aesthetic | Keep calm hierarchy without adding gradients/ornament |
+| Project uses/requests Material Design 3 | `material-design-3-ui` | M3 owns Material visual/component/adaptive conventions | Follow project M3 tokens and platform conventions |
+| Quantitative charts, dashboards, or explanatory infographics | `analytics-chart-selection`, `dashboard-storytelling`, `infographic-design` | Right visual form, archetype, interaction contract, and validation handoff | Honest tables/simple charts/semantic HTML; mark metrics `Unverified` |
+| Tremor implementation or any quantitative claim | `data-visualization-design` for Tremor, `analytics-validation` for figures | Local API checks where applicable and independent reconciliation | Retain installed renderer and withhold analytical sign-off without evidence |
+| Substantive review or final QA sign-off | `design-review` | Independent rendered observation + evidence-backed findings | Run the completion gate below honestly |
 
-## Buttons and actions
+## Evidence-based completion gate
 
-- Use one primary action per decision area when practical.
-- Use outcome-oriented labels: `Save changes`, not `Submit`.
-- Prevent duplicate submission.
-- Show progress without causing layout shift.
-- Icon-only actions need an accessible name and usually a tooltip.
+Report material checks using 4 statuses — **`Verified`**, **`Failed`**, **`Unverified`**, **`Inapplicable`** — paired with evidence method (`Source/spec inspection`, `Rendered visual observation`, `Interactive runtime exercise`, `Automated test`, `Manual accessibility assessment`, `Independent source-data reconciliation`). Respect side-effect and privacy boundaries (`Design-only`, `Static review`, `Local/isolated`, `Authorized runtime`, `Restricted production` — never trigger irreversible production actions or leak sensitive data).
 
-## Forms
+Match the method to the claim. Source proves declarations, rendered inspection establishes visual hierarchy, interaction tests establish the exercised behavior and assistive technology verifies actual announcements. Separate analytical outcomes from visual checks. Reinspect fixes in their original failing states.
 
-- Keep labels visible; placeholders are hints, not labels.
-- Put help and validation near the related field.
-- Validate at a useful moment and preserve entered values after errors.
-- Group related fields and progressively reveal advanced controls.
-- Avoid multi-column forms when reading or keyboard order becomes ambiguous.
-- Use correct input types, autocomplete, labels, descriptions, and error associations.
-
-## Tables and lists
-
-- Use tables for genuinely tabular comparison.
-- Use lists or cards for heterogeneous content.
-- Align numeric values consistently and keep units explicit.
-- Make row actions discoverable without turning every row into a toolbar.
-- Add sorting, filtering, pagination, sticky headers, or horizontal scrolling only when data warrants them.
-- Define loading, empty, error, and no-results states separately.
-
-## Cards
-
-- Use cards for coherent concepts or actions, not as the default wrapper for every section.
-- Avoid deeply nested cards.
-- Follow `component-geometry` for card radius and border behavior.
-
-## Dialogs, drawers, and popovers
-
-- Use a modal only when users must complete or dismiss a focused interruption before continuing.
-- Use drawers for contextual workflows that benefit from retained page context.
-- Use popovers for brief content anchored to a trigger.
-- Do not put long, multi-step, highly navigational workflows in small modals.
-- Provide clear title, purpose, predictable actions, initial focus, focus trapping, Escape behavior, and focus restoration.
-- Confirm destructive or irreversible actions specifically; do not confirm routine reversible actions.
-
-## Feedback and states
-
-- Show immediate feedback near the action that caused it.
-- Use skeletons when structure is known, spinners for short indeterminate work, and progress indicators for measurable longer work.
-- Use toasts for non-blocking confirmation, not critical information requiring action.
-- Empty states should explain the situation and offer one relevant next step.
-- Make disabled states understandable; explain prerequisites when useful.
-- Reserve layout space for asynchronous content and validation where practical.
-
-## Accessibility and robustness
-
-- Use semantic HTML before ARIA.
-- Ensure complete keyboard operation, visible focus, sensible focus order, and no keyboard traps.
-- Associate labels, descriptions, errors, headings, landmarks, and table headers correctly.
-- Do not remove browser affordances without an equal or better replacement.
-- Test zoom, text expansion, long labels, localization, empty values, large datasets, and narrow layouts.
-- Do not communicate status through color alone.
-- Maintain required contrast using the project's color system.
-
-## Quality check
-
-Verify the primary task, keyboard/focus behavior, all important states, real-data resilience, narrow layouts, theme compatibility, and consistency with the established product.
+If browser/runtime tools are unavailable, deliver authorized code honestly as: *Implementation completed; verification partial; specific runtime checks unverified.*
